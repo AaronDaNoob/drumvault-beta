@@ -132,6 +132,8 @@ Run the complete [`supabase-schema.sql`](./supabase-schema.sql) in the Supabase 
 
 Then run [`supabase-external-url-migration.sql`](./supabase-external-url-migration.sql). It adds nullable `kits.external_url` and prevents published kits from storing both an archive and an external link. External links are restricted in the UI to approved HTTPS hosts and free kits; the producer must make the source choice explicitly.
 
+Run [`supabase-profile-safety.sql`](./supabase-profile-safety.sql) to inspect and safely recreate the `auth.users` profile-seeding function. Existing profiles are never overwritten by Google OAuth metadata, uploads, or returning logins. Profile settings and the avatar editor are the only profile-field write paths.
+
 ### Google OAuth redirect URLs
 
 Enable Google under Supabase Authentication, then configure these redirect URLs as needed:
