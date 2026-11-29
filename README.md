@@ -161,6 +161,7 @@ Current client-side limits:
 - Demo audio: up to 3 MP3/WAV files, 25 MB each
 - ZIP archive: 50 MB per file on the current configuration
 - External kit links: HTTPS links from `drive.google.com`, `docs.google.com`, `dropbox.com`, `mega.nz`, or `mediafire.com`; free kits only
+- Upload and edit source controls use a consistent ZIP/link toggle with matching responsive layout and validation states
 - Public previews: available without sign-in
 - Free ZIP downloads: require Google sign-in
 - Paid packs: download is disabled until purchase support is implemented
