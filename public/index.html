@@ -1006,6 +1006,11 @@ body.dark .source-toggle .btn.active,body.dark .source-toggle .btn.active:hover{
 .source-note{padding:10px 12px;border-radius:8px;font-size:12px;line-height:1.5;font-weight:500;background:rgba(255,90,31,.09);color:#b8420f;border:1px solid rgba(255,90,31,.3)}
 body.dark .source-note{color:#ff9a6c;background:rgba(255,90,31,.12)}
 @media(max-width:520px){.source-toggle{display:flex;width:100%}.source-toggle .btn{flex:1;min-width:0;padding:0 8px}}
+/* Price chip: informational, so it should not look like a button */
+body .detail-actions .disabled-download{background:rgba(255,85,0,.1);border:1px solid rgba(255,85,0,.45);color:#c2410c;box-shadow:none;transform:none;cursor:default;font-weight:700}
+body .detail-actions .disabled-download:hover{background:rgba(255,85,0,.1);border-color:rgba(255,85,0,.45);color:#c2410c;transform:none}
+body .detail-actions .disabled-download svg{color:currentColor;opacity:1}
+body.dark .detail-actions .disabled-download,body.dark .detail-actions .disabled-download:hover{background:rgba(255,90,31,.14);border-color:rgba(255,90,31,.5);color:#ff8a5c}
 </style>
 </head>
 <body>
