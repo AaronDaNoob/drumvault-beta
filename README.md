@@ -130,6 +130,8 @@ Create these Storage buckets:
 
 Run the complete [`supabase-schema.sql`](./supabase-schema.sql) in the Supabase SQL Editor. The schema configures tables, row-level security, Storage policies, demo deletion permissions, kit visibility, likes, follows, and download RPCs.
 
+Then run [`supabase-external-url-migration.sql`](./supabase-external-url-migration.sql). It adds nullable `kits.external_url` and prevents published kits from storing both an archive and an external link. External links are restricted in the UI to approved HTTPS hosts and free kits; the producer must make the source choice explicitly.
+
 ### Google OAuth redirect URLs
 
 Enable Google under Supabase Authentication, then configure these redirect URLs as needed:
@@ -156,6 +158,7 @@ Current client-side limits:
 - Cover art: PNG, JPEG, or WebP up to 5 MB
 - Demo audio: up to 3 MP3/WAV files, 25 MB each
 - ZIP archive: 50 MB per file on the current configuration
+- External kit links: HTTPS links from `drive.google.com`, `docs.google.com`, `dropbox.com`, `mega.nz`, or `mediafire.com`; free kits only
 - Public previews: available without sign-in
 - Free ZIP downloads: require Google sign-in
 - Paid packs: download is disabled until purchase support is implemented
@@ -165,6 +168,18 @@ The effective limit is also controlled by Supabase Storage settings and the proj
 ## Deployment
 
 ### Vercel
+
+The `main` branch is connected to Vercel. Deploy from the repository root with:
+
+```bash
+npx vercel --prod
+```
+
+### GitHub Pages
+
+GitHub Pages can serve the static `public/` directory from the `main` branch. In GitHub, open **Settings → Pages**, choose **Deploy from a branch**, select `main`, and choose `/public` if the Pages configuration offers that folder. Add the Pages URL to Supabase Auth redirect URLs before testing Google sign-in.
+
+The app's Supabase credentials and redirect origin must be configured for the Pages hostname as well as Vercel.
 
 The `main` branch is connected to Vercel:
 
