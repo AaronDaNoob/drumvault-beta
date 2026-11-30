@@ -1335,6 +1335,8 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 .lbl { font-size: 12px; font-weight: 500; color: var(--text-3); margin-right: 2px; }
+.fld .sfx { color: var(--text-3); font-size: 13px; }
+.fld input[type="number"] { width: 84px; }
 
 /* ---- embedded in Drumvault: use the site's palette and type ---- */
 :root { --accent: #ff5a1f; --on-accent: #ffffff; --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; --font-disp: 'Inter Tight', 'Inter', system-ui, sans-serif; --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -1420,7 +1422,7 @@ html.embedded body { background: transparent; margin: 0; }
           <div class="panel" id="keyPanel">
             <div class="plabel"><span class="cap">Key</span><span class="clar" id="keyClar"></span></div>
             <div class="big-row"><span class="big key" id="keyBig">--</span></div>
-            <div class="sub" id="keySub"></div>
+            <div class="sub" id="keySub"></div><div class="note" id="keyNote"></div>
             <div class="rel" id="keyRel"></div>
             <div class="chips" id="keyAlts"></div>
             <div class="chroma" id="chroma" role="img" aria-label="Pitch class energy"></div>
@@ -1440,13 +1442,13 @@ html.embedded body { background: transparent; margin: 0; }
             <div class="time mono"><span id="tCur">0:00.0</span> <span class="dim">/ <span id="tDur">0:00.0</span></span></div>
             <div class="spacer"></div>
             <button type="button" class="tog" id="loopBtn" aria-pressed="false">Loop</button>
-            <button type="button" class="tog" id="clearLoop" hidden>Clear region</button>
+            <button type="button" class="tog" id="clearLoop" hidden>Clear region</button><button type="button" class="tog" id="regionKeyBtn" hidden title="Detect the key of only the selected loop region">Detect key in loop</button>
             <button type="button" class="tog" id="gridBtn" aria-pressed="false">Beat grid</button>
           </div>
           <div class="audition">
-            <label class="fld" for="speed">Speed <input type="range" id="speed" min="50" max="150" step="0.5" value="100"><output id="speedOut" class="mono" for="speed">100%</output></label>
+            <span class="fld"><label for="speed">Speed</label><input type="range" id="speed" min="50" max="150" step="0.5" value="100"><input type="number" id="speedPct" inputmode="decimal" min="50" max="150" step="0.1" value="100" aria-label="Speed in percent"><span class="sfx">%</span></span>
             <label class="chk" for="keepPitch"><input type="checkbox" id="keepPitch" checked> Keep pitch</label>
-            <span class="fld"><label for="target">Match to</label><input type="number" id="target" inputmode="decimal" min="20" max="400" step="0.1" placeholder="BPM"><button type="button" class="btn small" id="matchBtn">Match</button></span>
+            <span class="fld"><label for="target">Play at</label><input type="number" id="target" inputmode="decimal" min="20" max="600" step="0.1" placeholder="BPM" aria-label="Playback tempo in BPM"><span class="sfx">BPM</span></span>
             <div class="note" id="speedNote" aria-live="polite"></div>
           </div>
         </div>
@@ -2308,6 +2310,11 @@ function analyze(input, sr, onProgress) {
     $('#keySub').textContent = weak ? 'Low clarity. This sounds mostly unpitched, so treat the key as a guess.' : k ? (state.notation === 'cam' ? keyLong(k) + ' · ' + keyShort(k) : keyShort(k) + ' · Camelot ' + camelot(k)) : 'Not enough pitched material.';
     setClar($('#keyClar'), it.keyConf, !!k && it.keyPick === 0, 'Key');
     renderRel(k);
+    var kn = $('#keyNote');
+    if (it.keyRegion) {
+      kn.innerHTML = 'From loop ' + fmtTime(it.keyRegion.a) + ' to ' + fmtTime(it.keyRegion.b) + '. <button type="button" id="resetKey">Use whole file</button>';
+      $('#resetKey').onclick = function () { it.keys = it.auto.keys || []; it.keyPick = 0; it.keyConf = it.auto.keyConf; it.chroma = it.auto.chroma; it.keyRegion = null; updateRow(it); refreshDetail(); };
+    } else kn.textContent = '';
     var alts = $('#keyAlts'); alts.innerHTML = '';
     if (it.keys.length > 1) {
       var lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.textContent = 'Other matches'; alts.appendChild(lbl);
@@ -2331,7 +2338,7 @@ function analyze(input, sr, onProgress) {
     $('#copyStr').textContent = copyString(it) || 'No result to copy';
     $('#copyBtn').disabled = !copyString(it);
     $('#tDur').textContent = fmtTime(it.duration);
-    drawWave(); updateSpeedNote();
+    drawWave(); syncSpeedFields(); updateSpeedNote();
   }
   function afterBpmChange(it) {
     updateRow(it); refreshDetail();
@@ -2430,13 +2437,13 @@ function analyze(input, sr, onProgress) {
     unloadPlayer();
     var tok = ++P.token;
     P.loop = false; P.region = null; P.rate = 1; P.grid = false;
-    $('#loopBtn').setAttribute('aria-pressed', 'false'); $('#gridBtn').setAttribute('aria-pressed', 'false'); $('#clearLoop').hidden = true;
-    $('#speed').value = '100'; $('#speedOut').textContent = '100%'; $('#target').value = '';
+    $('#loopBtn').setAttribute('aria-pressed', 'false'); $('#gridBtn').setAttribute('aria-pressed', 'false'); syncRegionUI();
+    $('#speed').value = '100'; $('#speedPct').value = '100'; $('#target').value = '';
     $('#tCur').textContent = fmtTime(0);
     function attach(be) {
       P.be = be; be.setRate(P.rate); be.setKeepPitch(P.keepPitch);
       var kp = $('#keepPitch'); kp.disabled = !be.canKeepPitch; if (!be.canKeepPitch) kp.checked = false; else kp.checked = P.keepPitch;
-      P.ready = true; updateSpeedNote(); drawWave();
+      P.ready = true; syncSpeedFields(); updateSpeedNote(); drawWave();
     }
     var m = new MediaBackend(it.file);
     m.ready.then(function () { if (tok === P.token) attach(m); else m.destroy(); }, function () {
@@ -2478,8 +2485,31 @@ function analyze(input, sr, onProgress) {
   }
   $('#playBtn').addEventListener('click', togglePlay);
   $('#loopBtn').addEventListener('click', function () { P.loop = !P.loop; this.setAttribute('aria-pressed', String(P.loop)); drawWave(); });
-  $('#clearLoop').addEventListener('click', function () { P.region = null; this.hidden = true; drawWave(); });
+  $('#clearLoop').addEventListener('click', function () { P.region = null; syncRegionUI(); drawWave(); });
   $('#gridBtn').addEventListener('click', function () { P.grid = !P.grid; this.setAttribute('aria-pressed', String(P.grid)); drawWave(); });
+  function syncRegionUI() { var has = !!P.region; $('#clearLoop').hidden = !has; $('#regionKeyBtn').hidden = !has; }
+  function analyzeRegionAudio(it, a, b) {
+    return it.file.arrayBuffer().then(decode).then(function (buf) {
+      var sr = 22050, len = Math.max(1, Math.ceil((b - a) * sr));
+      var off = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, len, sr);
+      var src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start(0, a, b - a);
+      return new Promise(function (res, rej) { var p = off.startRendering(); if (p && p.then) p.then(res, rej); else off.oncomplete = function (e) { res(e.renderedBuffer); }; });
+    }).then(function (rendered) { return runAnalysis(rendered.getChannelData(0).slice(), 22050, function () {}); });
+  }
+  var regionBusy = false;
+  $('#regionKeyBtn').addEventListener('click', function () {
+    var it = sel(), btn = this; if (!it || !P.region || regionBusy) return;
+    var a = P.region.a, b = P.region.b;
+    if (b - a < 1) { toast('Select at least 1 second of audio to detect a key.'); return; }
+    regionBusy = true; btn.disabled = true; btn.textContent = 'Analyzing...';
+    analyzeRegionAudio(it, a, b).then(function (r) {
+      if (it.removed) return;
+      if (!r.keys || !r.keys.length) { toast('Not enough pitched material in that region.'); return; }
+      it.keys = r.keys; it.keyPick = 0; it.keyConf = r.keyConf; it.chroma = r.chroma; it.keyRegion = { a: a, b: b };
+      updateRow(it); if (state.selected === it.id) refreshDetail();
+      toast('Key from loop: ' + keyText(it.keys[0], 'mid'));
+    }).catch(function () { toast('Could not analyze that region.'); }).then(function () { regionBusy = false; btn.disabled = false; btn.textContent = 'Detect key in loop'; });
+  });
   document.addEventListener('keydown', function (e) {
     if (e.code !== 'Space' || state.selected == null) return;
     var t = e.target; var tag = t && t.tagName;
@@ -2497,24 +2527,35 @@ function analyze(input, sr, onProgress) {
     else if (!P.keepPitch && Math.abs(rate - 1) > 0.0005) { var st = 12 * Math.log(rate) / Math.LN2; parts.push((st > 0 ? '+' : '') + st.toFixed(1) + ' semitones'); }
     n.textContent = parts.join(' · ');
   }
-  function applyRate(pct) {
-    pct = Math.min(150, Math.max(50, pct));
-    $('#speed').value = String(pct); $('#speedOut').textContent = (Math.round(pct * 10) / 10) + '%';
-    P.rate = pct / 100; if (P.be) P.be.setRate(P.rate); updateSpeedNote();
+  function syncSpeedFields(skip) {
+    var it = sel(), pct = Math.round(P.rate * 1000) / 10, b = it ? effBpm(it) : null;
+    if (skip !== 'speed') $('#speed').value = String(pct);
+    if (skip !== 'pct') $('#speedPct').value = String(pct);
+    if (skip !== 'target') $('#target').value = b == null ? '' : String(r1(b * P.rate));
   }
-  $('#speed').addEventListener('input', function () { applyRate(speedPct()); });
+  function applyRate(pct, skip) {
+    pct = Math.min(150, Math.max(50, pct));
+    P.rate = pct / 100; if (P.be) P.be.setRate(P.rate);
+    syncSpeedFields(skip); updateSpeedNote();
+  }
+  $('#speed').addEventListener('input', function () { applyRate(speedPct(), 'speed'); });
   $('#speed').addEventListener('dblclick', function () { applyRate(100); });
   $('#keepPitch').addEventListener('change', function () { P.keepPitch = this.checked; if (P.be) P.be.setKeepPitch(P.keepPitch); updateSpeedNote(); });
   function matchTarget() {
     var it = sel(); if (!it) return;
     var tgt = parseFloat($('#target').value), cur = effBpm(it);
-    if (!(tgt > 0) || cur == null) { toast(cur == null ? 'Set a tempo first' : 'Enter a target BPM'); return; }
+    if (cur == null) { toast('Set a tempo first'); syncSpeedFields(); return; }
+    if (!(tgt > 0)) { syncSpeedFields(); return; }
     var pct = tgt / cur * 100;
-    if (pct < 50 || pct > 150) toast('Out of range. Speed is limited to 50% to 150%.');
+    if (pct < 50 || pct > 150) toast('Out of range. Speed is limited to 50% to 150% of the original tempo.');
     applyRate(pct);
   }
-  $('#matchBtn').addEventListener('click', matchTarget);
+  $('#target').addEventListener('change', matchTarget);
   $('#target').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); matchTarget(); } });
+  function applyPct() { var v = parseFloat($('#speedPct').value); if (!(v > 0)) { syncSpeedFields(); return; } applyRate(v); }
+  $('#speedPct').addEventListener('input', function () { var v = parseFloat(this.value); if (v >= 50 && v <= 150) applyRate(v, 'pct'); });
+  $('#speedPct').addEventListener('change', applyPct);
+  $('#speedPct').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); applyPct(); } });
 
   /* ---------- waveform ---------- */
   var wave = $('#wave'), wctx = wave.getContext('2d'), wsize = { w: 0, h: 0, dpr: 1 };
@@ -2608,9 +2649,9 @@ function analyze(input, sr, onProgress) {
     if (!drag) return;
     var d = drag; drag = null;
     if (!d.moved) { if (P.be) { P.be.time = xToTime(e.clientX); $('#tCur').textContent = fmtTime(P.be.time); drawWave(); } return; }
-    if (!P.region || P.region.b - P.region.a < 0.1) { P.region = null; $('#clearLoop').hidden = true; }
+    if (!P.region || P.region.b - P.region.a < 0.1) { P.region = null; syncRegionUI(); }
     else {
-      P.loop = true; $('#loopBtn').setAttribute('aria-pressed', 'true'); $('#clearLoop').hidden = false;
+      P.loop = true; $('#loopBtn').setAttribute('aria-pressed', 'true'); syncRegionUI();
       if (P.be && (P.be.time < P.region.a || P.be.time > P.region.b)) P.be.time = P.region.a;
     }
     drawWave();

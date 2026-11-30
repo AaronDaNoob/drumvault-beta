@@ -40,6 +40,11 @@ DrumVault is designed around a simple workflow: find a sound, hear it quickly, a
 - Offline/online status feedback and throttled runtime error toasts
 - Keyboard shortcuts: `/` focuses search and Space toggles the persistent player
 - Cover-art cropping, preview states, and cache-safe artwork replacement
+- Client-side **Key & BPM analyzer** (`#/analyzer`) for drag-and-drop tempo and musical key detection:
+  - Harmonic/percussive separation and pitch salience analysis runs completely in the browser with zero server uploads
+  - Loop region selection with targeted in-loop key detection
+  - Waveform scrubber with audition controls, pitch-lock time stretching, and tempo matching to any target BPM
+  - Camelot wheel and standard key notations with relative major/minor suggestions
 
 ## Interface snapshots
 
