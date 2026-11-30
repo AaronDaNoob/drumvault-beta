@@ -1132,6 +1132,8 @@ button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tg { display: flex; align-items: center; gap: 8px; }
+.seg button:disabled { opacity: .45; cursor: not-allowed; }
 .cap { font-size: 12px; font-weight: 500; color: var(--text-3); }
 
 /* masthead */
@@ -1353,11 +1355,16 @@ html.embedded body { background: transparent; margin: 0; }
   <header class="top">
     <div class="brand"><i aria-hidden="true"></i>Keydrop</div>
     <div class="top-actions">
-      <span class="cap" id="notationLabel">Key notation</span>
+      <div class="tg"><span class="cap" id="engineLabel">Key engine</span>
+      <div class="seg" role="group" aria-labelledby="engineLabel" id="engineSeg">
+        <button type="button" data-e="essentia" aria-pressed="true" title="Essentia.js, tuned for electronic music">Essentia</button>
+        <button type="button" data-e="builtin" aria-pressed="false" title="The built-in detector that runs fully offline">Built-in</button>
+      </div></div>
+      <div class="tg"><span class="cap" id="notationLabel">Key notation</span>
       <div class="seg" role="group" aria-labelledby="notationLabel" id="notationSeg">
         <button type="button" data-n="std" aria-pressed="true">Standard</button>
         <button type="button" data-n="cam" aria-pressed="false">Camelot</button>
-      </div>
+      </div></div>
       <button type="button" class="icon-btn" id="themeBtn" aria-label="Switch colour theme" title="Switch colour theme">
         <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
         <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
@@ -1932,7 +1939,7 @@ function analyze(input, sr, onProgress) {
   }
 
   /* ---------- state ---------- */
-  var state = { items: [], selected: null, notation: 'std', nextId: 1 };
+  var state = { items: [], selected: null, notation: 'std', engine: 'essentia', nextId: 1 };
   var store = {
     get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -1984,6 +1991,7 @@ function analyze(input, sr, onProgress) {
     syncThemeBtn();
     var n = store.get('keydrop.notation');
     if (n === 'cam' || n === 'std') state.notation = n;
+    var en = store.get('keydrop.engine'); if (en === 'essentia' || en === 'builtin') state.engine = en;
   })();
   $('#themeBtn').addEventListener('click', function () {
     var next = effTheme() === 'dark' ? 'light' : 'dark';
@@ -1998,6 +2006,14 @@ function analyze(input, sr, onProgress) {
     syncNotationSeg(); renderRows(); refreshDetail();
   });
   syncNotationSeg();
+  syncEngineSeg();
+  $('#engineSeg').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b || b.disabled) return;
+    state.engine = b.dataset.e; store.set('keydrop.engine', state.engine);
+    syncEngineSeg();
+    state.items.forEach(function (it) { if (it.status === 'done') applyEngine(it); });
+    renderRows(); refreshDetail();
+  });
 
   /* ---------- file intake ---------- */
   var rejected = [];
@@ -2078,7 +2094,84 @@ function analyze(input, sr, onProgress) {
       return worker;
     } catch (err) { workerOK = false; return null; }
   }
+  /* ---------- Essentia.js key engine ----------
+     Essentia.js (free, AGPL-3.0) is loaded lazily from a CDN and used for the key. If it cannot be
+     loaded or errors, the built-in detector's result is used unchanged. Tempo always comes from the built-in analyzer. */
+  var ESS_BASE = 'https://cdn.jsdelivr.net/npm/essentia.js@0.1.3/dist/';
+  var essP = null;
+  function loadScript(src) {
+    return new Promise(function (res, rej) {
+      var s = document.createElement('script'); s.src = src; s.async = true;
+      s.onload = res; s.onerror = function () { rej(new Error('load failed')); };
+      document.head.appendChild(s);
+    });
+  }
+  function getEssentia() {
+    if (essP) return essP;
+    var load = loadScript(ESS_BASE + 'essentia-wasm.web.js').then(function () { return loadScript(ESS_BASE + 'essentia.js-core.js'); }).then(function () {
+      var m = typeof EssentiaWASM === 'function' ? EssentiaWASM() : EssentiaWASM;
+      return Promise.resolve(m).then(function (wasm) { return new Essentia(wasm); });
+    });
+    var timeout = new Promise(function (_, rej) { setTimeout(function () { rej(new Error('timeout')); }, 20000); });
+    essP = Promise.race([load, timeout]).catch(function () { return null; });
+    return essP;
+  }
+  var ESS_PC = { 'C': 0, 'C#': 1, 'Db': 1, 'D': 2, 'D#': 3, 'Eb': 3, 'E': 4, 'F': 5, 'F#': 6, 'Gb': 6, 'G': 7, 'G#': 8, 'Ab': 8, 'A': 9, 'A#': 10, 'Bb': 10, 'B': 11 };
+  function essentiaKey(ess, x) {
+    // Essentia's KeyExtractor expects 44.1 kHz by default; the analyzer works at 22.05 kHz, so upsample x2 (linear).
+    var maxN = 22050 * 90, a = 0, n = x.length;
+    if (n > maxN) { a = Math.floor((n - maxN) / 2); n = maxN; }
+    var y = new Float32Array(n * 2);
+    for (var i = 0; i < n; i++) { var v = x[a + i], w = i + 1 < n ? x[a + i + 1] : v; y[2 * i] = v; y[2 * i + 1] = 0.5 * (v + w); }
+    var vec = ess.arrayToVector(y), r = null;
+    function ok(o) { return o && ESS_PC[o.key] !== undefined && (o.scale === 'major' || o.scale === 'minor'); }
+    try { r = ess.KeyExtractor(vec, true, 4096, 4, 4096, 12, 3500, 60, 25, 0.2, 'edma'); } catch (e) { r = null; }   // edma profile: tuned for electronic music
+    if (!ok(r)) { try { r = ess.KeyExtractor(vec); } catch (e2) { r = null; } }
+    try { vec.delete(); } catch (e3) {}
+    return ok(r) ? { pc: ESS_PC[r.key], mode: r.scale === 'minor' ? 1 : 0, strength: Number(r.strength) || 0 } : null;
+  }
+  function engineKeys(eng) {
+    var e = (state.engine === 'essentia' && eng && eng.essentia) ? eng.essentia : (eng && eng.builtin);
+    return e || null;
+  }
+  function withEngines(r, essRec) {
+    var out = {}; for (var p in r) out[p] = r[p];
+    out.engines = { builtin: { keys: r.keys, keyConf: r.keyConf }, essentia: essRec || null };
+    var pick = engineKeys(out.engines);
+    if (pick) { out.keys = pick.keys; out.keyConf = pick.keyConf; }
+    return out;
+  }
+  function essentiaRefine(r, x, sr) {
+    if (!r || r.silent || !r.keys || !r.keys.length || sr !== 22050) return r;
+    return getEssentia().then(function (ess) {
+      if (!ess) return withEngines(r, null);
+      var e = essentiaKey(ess, x);
+      if (!e) return withEngines(r, null);
+      var own = r.keys, agree = own[0].pc === e.pc && own[0].mode === e.mode;
+      var rest = own.filter(function (k) { return !(k.pc === e.pc && k.mode === e.mode); });
+      var hit = own.filter(function (k) { return k.pc === e.pc && k.mode === e.mode; })[0];
+      var top = { pc: e.pc, mode: e.mode, score: hit ? hit.score : own[0].score, vote: hit ? hit.vote : 0 };
+      var conf = Math.max(0, Math.min(1, agree ? r.keyConf * 1.15 + 0.1 * Math.min(1, e.strength) : r.keyConf * 0.7));
+      return withEngines(r, { keys: [top].concat(rest).slice(0, 3), keyConf: conf });
+    }).catch(function () { return withEngines(r, null); });
+  }
+  function syncEngineSeg() {
+    $$('#engineSeg button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.e === state.engine)); });
+  }
+  function applyEngine(it) {
+    var eng = it.keyRegion ? it.keyRegion.engines : (it.auto && it.auto.engines);
+    var e = engineKeys(eng); if (!e) return;
+    it.keys = e.keys; it.keyConf = e.keyConf; it.keyPick = 0;
+  }
+  getEssentia().then(function (ess) {
+    if (ess) return;
+    var b = document.querySelector('#engineSeg [data-e="essentia"]');
+    if (b) { b.disabled = true; b.title = 'Essentia could not be loaded (offline or blocked), so the built-in detector is used.'; }
+  });   // start loading right away so it is ready by the time a file is analysed
   function runAnalysis(x, sr, onp) {
+    return runAnalysisBuiltin(x, sr, onp).then(function (r) { return essentiaRefine(r, x, sr); });
+  }
+  function runAnalysisBuiltin(x, sr, onp) {
     function sync() {
       return new Promise(function (res) { setTimeout(res, 30); }).then(function () { return analyze(x, sr, onp); });
     }
@@ -2313,7 +2406,7 @@ function analyze(input, sr, onProgress) {
     var kn = $('#keyNote');
     if (it.keyRegion) {
       kn.innerHTML = 'From loop ' + fmtTime(it.keyRegion.a) + ' to ' + fmtTime(it.keyRegion.b) + '. <button type="button" id="resetKey">Use whole file</button>';
-      $('#resetKey').onclick = function () { it.keys = it.auto.keys || []; it.keyPick = 0; it.keyConf = it.auto.keyConf; it.chroma = it.auto.chroma; it.keyRegion = null; updateRow(it); refreshDetail(); };
+      $('#resetKey').onclick = function () { it.keyRegion = null; it.chroma = it.auto.chroma; if (it.auto.engines) applyEngine(it); else { it.keys = it.auto.keys || []; it.keyPick = 0; it.keyConf = it.auto.keyConf; } updateRow(it); refreshDetail(); };
     } else kn.textContent = '';
     var alts = $('#keyAlts'); alts.innerHTML = '';
     if (it.keys.length > 1) {
@@ -2505,7 +2598,7 @@ function analyze(input, sr, onProgress) {
     analyzeRegionAudio(it, a, b).then(function (r) {
       if (it.removed) return;
       if (!r.keys || !r.keys.length) { toast('Not enough pitched material in that region.'); return; }
-      it.keys = r.keys; it.keyPick = 0; it.keyConf = r.keyConf; it.chroma = r.chroma; it.keyRegion = { a: a, b: b };
+      it.keys = r.keys; it.keyPick = 0; it.keyConf = r.keyConf; it.chroma = r.chroma; it.keyRegion = { a: a, b: b, engines: r.engines };
       updateRow(it); if (state.selected === it.id) refreshDetail();
       toast('Key from loop: ' + keyText(it.keys[0], 'mid'));
     }).catch(function () { toast('Could not analyze that region.'); }).then(function () { regionBusy = false; btn.disabled = false; btn.textContent = 'Detect key in loop'; });

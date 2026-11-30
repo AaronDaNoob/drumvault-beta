@@ -2,118 +2,95 @@
 
 # DrumVault
 
-**A focused home for producer-made sounds.**
+**A high-performance, focused web application for producer-made sounds and audio utility.**
 
-Discover and preview drumkits, soundkits, samples, beat packs, vocal presets, and SFX. Publish your own releases, manage your profile, and share sounds with your community.
+Discover, preview, and download drumkits, soundkits, beat packs, vocal presets, and samples. Publish your own soundkits with ZIP archives or cloud links, analyze keys and tempo directly in your browser, and build your producer profile.
 
-[Open the live app](https://drumvault-aaron.vercel.app/#/) · [View the repository](https://github.com/AaronDaNoob/drumvault-beta)
+[**Launch Live App**](https://drumvault-aaron.vercel.app/#/) · [Explore Sounds](https://drumvault-aaron.vercel.app/#/) · [Key & BPM Analyzer](https://drumvault-aaron.vercel.app/#/analyzer) · [Producers Directory](https://drumvault-aaron.vercel.app/#/producers)
 
 </div>
 
 ---
 
-## At a glance
+## Highlights
 
-| Explore | Create | Connect |
-|---|---|---|
-| Search and filter releases by type, price, and popularity | Upload covers, demos, metadata, and ZIP archives | Sign in with Google, follow producers, and like kits |
-| Preview audio before downloading | Edit, hide, publish, or delete your kits | Share producer profiles and kit pages |
+| 🎧 Explore & Play | 🎹 Key & BPM Engine | 🚀 Creator Studio | 🌐 Community & Identity |
+|---|---|---|---|
+| Persistent bottom audio player with multi-track demo queue | 100% in-browser audio analysis with zero server uploads | Dual-source releases: upload ZIPs or link Google Drive / Dropbox | Custom producer profiles with social links and follow network |
+| Live category filters with real-time counters & search | Dual engines: Essentia.js WASM + built-in harmonic detector | Built-in canvas square cropper for cover art & avatars | Dynamic topbar avatar with Google OAuth seed & protection |
+| Sort by newest releases or most downloaded kits | Loop-region key detection, time-stretching & BPM matching | Draft autosave, kit edit modal & private storage meter | Likes, download counts, and real-time community engagement |
 
-## What makes DrumVault useful?
+---
 
-DrumVault is designed around a simple workflow: find a sound, hear it quickly, and give producers control over their catalog.
+## Features
 
-- Catalog filters for **All**, **Soundkit**, **Drumkit**, **Beat Pack**, **Vocal Presets**, **Samples**, **SFX**, **Free**, and **Paid**
-- Search across kit titles and producers
-- Sort by newest releases or most downloaded kits
-- Live category counts and filter-aware section headings
-- Persistent audio player with playback controls, seeking, volume, and track navigation
-- Public demo previews without requiring sign-in
-- Authenticated downloads for free public packs
-- Paid-pack state shown clearly while purchase support is not yet enabled
-- Google authentication through Supabase
-- Producer profiles with social links, avatars, follows, likes, and activity
-- Creator dashboard with visibility controls, archive storage usage, and kit management
-- Draft, public, and hidden kit workflows
-- Upload draft autosave and recovery after refresh
-- Lazy-loaded images with async decoding for faster catalog rendering
-- Offline/online status feedback and throttled runtime error toasts
-- Keyboard shortcuts: `/` focuses search and Space toggles the persistent player
-- Cover-art cropping, preview states, and cache-safe artwork replacement
-- Client-side **Key & BPM analyzer** (`#/analyzer`) for drag-and-drop tempo and musical key detection:
-  - Harmonic/percussive separation and pitch salience analysis runs completely in the browser with zero server uploads
-  - Loop region selection with targeted in-loop key detection
-  - Waveform scrubber with audition controls, pitch-lock time stretching, and tempo matching to any target BPM
-  - Camelot wheel and standard key notations with relative major/minor suggestions
+### 🎧 Audio & Catalog Experience
+- **Interactive Explore Feed**: Browse sounds with category filters (**All**, **Soundkit**, **Drumkit**, **Beat Pack**, **Vocal Presets**, **Samples**, **SFX**, **Free**, and **Paid**) with live count badges.
+- **Instant Search & Sorting**: Real-time substring search across sound titles and producer usernames with sorting by newest releases or download popularity.
+- **Persistent Bottom Player**: Global audio player that keeps playing seamlessly as you navigate between routes, complete with seek scrubber, volume control, mute, and track skipping.
+- **Multi-Track Demo Previews**: Soundkits support up to 3 demo preview tracks with interactive mini-player controls directly on kit detail cards.
+- **Direct Downloads**: One-click authenticated downloads for free public packs with signed URL security and download counters.
 
-## Interface snapshots
+### 🎹 Client-Side Key & BPM Analyzer (`#/analyzer`)
+- **Zero-Upload Privacy**: Complete tempo and pitch extraction executed locally via Web Audio API and Web Workers—files never leave the client.
+- **Dual Key Detection Engines**:
+  - **Essentia.js (WASM)**: KeyExtractor tuned for electronic music and modern beat production.
+  - **High-Precision Built-in Engine**: Harmonic/percussive separation, pitch salience, 1/3-semitone harmonic summation, and Krumhansl-Schmuckler / Temperley / Aarden-Essen profile voting.
+- **Musical Notation Switcher**: Toggle between **Standard** (e.g. *C minor*, *F# major*) and **Camelot Wheel** (e.g. *5A*, *11B*) notations with relative major/minor key relationships.
+- **Loop Region Key Detection**: Highlight any loop selection on the waveform canvas and click **Detect key in loop** to analyze specific musical phrases independently.
+- **Time-Stretch & Tempo Matcher**: Audition loops at 50%–150% speed with pitch-preservation or play at a specific target BPM.
 
-Add screenshots to `docs/screenshots/` using the filenames below. The layout is ready for a polished GitHub project page.
+### 🛠️ Producer Studio & Upload Suite
+- **Flexible Soundkit Publishing**:
+  - **Direct ZIP Archives**: Upload archive files up to 50 MB with client-side ZIP structure validation.
+  - **Cloud Source Links**: Provide external download links (Google Drive, Dropbox, OneDrive, Mega, MediaFire) for large or hosted libraries.
+- **Integrated Canvas Image Cropper**: Crop and frame square cover art and profile avatars in-browser with zoom slider and drag-to-position controls.
+- **Draft & Visibility Control**: Save kits as **Draft**, **Public**, or **Hidden**, with dashboard controls to republish, edit, or delete.
+- **Upload Draft Autosave**: Automatically persists form input in `localStorage` so in-progress uploads survive accidental refreshes or navigation.
+- **Creator Dashboard**: View personal kit listings, visibility badges, download counters, and private archive storage quotas.
 
-| Screen | Image | Description |
-|---|---|---|
-| Explore feed | `./docs/screenshots/explore.png` | Catalog hero, filters, counts, sorting, and cards |
-| Kit detail | `./docs/screenshots/kit-detail.png` | Artwork, demos, pricing, likes, and actions |
-| Producers | `./docs/screenshots/producers.png` | Producer directory, stats, and follow controls |
-| Dashboard | `./docs/screenshots/dashboard.png` | Storage usage, kit management, and visibility |
-| Edit kit | `./docs/screenshots/edit-kit.png` | Metadata, archive, cover, and demo-track editing |
-| Profile cropper | `./docs/screenshots/profile-cropper.png` | Avatar crop and reposition workflow |
+### 👤 Producer Profiles & Auth Safety
+- **Google OAuth via Supabase**: Seamless sign-in with automatic profile creation.
+- **Protected Profile Persistence**: Google account metadata seeds new profiles on signup, but custom display names, bios, usernames, social links, and uploaded avatars are strictly protected from being overwritten on subsequent logins.
+- **Social Integration**: Add links for SoundCloud, Instagram, and YouTube.
+- **Community Networking**: Follow/unfollow producers and like kits with real-time UI updates and follower/following explorer modals.
 
-```md
-![Explore feed](./docs/screenshots/explore.png)
-```
+### ⚡ Performance & Polish
+- **Single-File Vanilla Architecture**: Instant load times with zero heavy client framework overhead.
+- **Fluid Dark / Light Modes**: Instant theme toggle with automatic OS color-scheme detection.
+- **Responsive Layout**: Designed for phones, tablets, and desktop workstations.
+- **Lazy Loading**: Native async image loading with decoded caching.
+- **Keyboard Shortcuts**: `/` focuses search; `Space` toggles audio playback.
 
-<details>
-<summary><strong>Explore feed details</strong></summary>
+---
 
-The Explore page is the main catalog view. It includes:
-
-- Search by sound, kit, or producer
-- Filter pills with live result counts
-- Newest and most-downloaded sorting
-- Responsive cards with artwork, producer, likes, downloads, and pricing
-- Dynamic headings such as `All Sounds`, `Beat Packs`, and `Free Sounds`
-
-</details>
-
-<details>
-<summary><strong>Creator workflow</strong></summary>
-
-Producers can:
-
-1. Sign in with Google.
-2. Complete their producer profile.
-3. Upload a cover, demo tracks, and ZIP archive.
-4. Choose a release type, price, license, and visibility.
-5. Publish the kit or save it as a draft.
-6. Edit metadata, replace files, rename demos, or remove demos.
-7. Monitor archive storage usage and download counts from the dashboard.
-
-</details>
-
-<details>
-<summary><strong>Architecture</strong></summary>
+## Architecture
 
 ```text
-public/index.html       Static single-page frontend and client-side routing
-supabase-schema.sql     Database tables, RLS policies, RPCs, and Storage policies
-vercel.json             Vercel static routing
-package.json            Local development scripts
+drumvault/
+├── public/
+│   └── index.html               # Unified static single-page app (UI, styles, router, audio player, analyzer)
+├── supabase-schema.sql          # Core tables, RLS policies, RPCs, and storage bucket security
+├── supabase-external-url-migration.sql # Migration for external cloud download links
+├── supabase-profile-safety.sql  # Safe profile seeding function (ON CONFLICT DO NOTHING)
+├── vercel.json                  # Static routing configuration for Vercel
+└── package.json                 # Local tooling and scripts
 ```
 
-| Service | Responsibility |
-|---|---|
-| Vercel | Production hosting for the frontend |
-| Supabase Auth | Google login and session persistence |
-| Supabase Database | Profiles, kits, demo tracks, likes, follows, downloads, notifications |
-| Supabase Storage | Covers, previews, and private ZIP archives |
-| GitHub Pages | Alternate static deployment from `gh-pages` |
+| Component | Technology | Purpose |
+|---|---|---|
+| **Frontend** | Vanilla JS / HTML5 / CSS3 | Zero-bundle SPA with client-side hash routing (`#/`, `#/kit/:id`, `#/producers`, `#/dashboard`, `#/analyzer`) |
+| **Hosting** | Vercel | Global edge deployment for static assets |
+| **Auth** | Supabase Auth | Google OAuth provider integration |
+| **Database** | Supabase Postgres | Profiles, kits, demo tracks, likes, follows, and download logs with Row Level Security |
+| **Storage** | Supabase Storage | `covers` (public), `demos` (private/signed), `archives` (private/signed) |
+| **Audio Analysis** | Web Audio API / WASM | In-browser DSP, Essentia.js KeyExtractor, FFT, harmonic filtering |
 
-The frontend uses the Supabase project URL and publishable/anon key. Never place a service-role key or OAuth client secret in browser code.
+---
 
-</details>
+## Getting Started
 
-## Run locally
+### Run locally
 
 ```bash
 git clone https://github.com/AaronDaNoob/drumvault-beta.git
@@ -121,115 +98,48 @@ cd drumvault-beta
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). DrumVault is a static frontend and does not require a build step.
+Open [http://localhost:3000](http://localhost:3000). DrumVault is static and requires no build pipeline.
 
-## Supabase setup
+### Supabase configuration
 
-Create these Storage buckets:
+1. **Storage Buckets**:
+   - `covers` (Public) — Kit covers and profile avatars
+   - `demos` (Private) — Audio previews
+   - `archives` (Private) — Downloadable soundkit archives
 
-| Bucket | Visibility | Purpose |
-|---|---|---|
-| `covers` | Public | Kit covers and profile avatars |
-| `demos` | Private | Audio previews |
-| `archives` | Private | Downloadable ZIP files |
+2. **Database Migrations** (run in Supabase SQL Editor in order):
+   - [`supabase-schema.sql`](./supabase-schema.sql) — Core tables, RLS policies, and RPC functions
+   - [`supabase-external-url-migration.sql`](./supabase-external-url-migration.sql) — Support for external download URLs
+   - [`supabase-profile-safety.sql`](./supabase-profile-safety.sql) — Safe user trigger preventing OAuth metadata overwrites
 
-Run the complete [`supabase-schema.sql`](./supabase-schema.sql) in the Supabase SQL Editor. The schema configures tables, row-level security, Storage policies, demo deletion permissions, kit visibility, likes, follows, and download RPCs.
+3. **Google OAuth Redirect URLs**:
+   ```text
+   https://drumvault-aaron.vercel.app/
+   https://drumvault-aaron.vercel.app/index.html
+   https://aarondanoob.github.io/drumvault-beta/
+   https://aarondanoob.github.io/drumvault-beta/index.html
+   http://localhost:3000/
+   http://localhost:3000/index.html
+   ```
 
-Then run [`supabase-external-url-migration.sql`](./supabase-external-url-migration.sql). It adds nullable `kits.external_url` and prevents published kits from storing both an archive and an external link. External links are restricted in the UI to approved HTTPS hosts and free kits; the producer must make the source choice explicitly.
-
-Run [`supabase-profile-safety.sql`](./supabase-profile-safety.sql) to inspect and safely recreate the `auth.users` profile-seeding function. Existing profiles are never overwritten by Google OAuth metadata, uploads, or returning logins. Profile settings and the avatar editor are the only profile-field write paths.
-
-### Google OAuth redirect URLs
-
-Enable Google under Supabase Authentication, then configure these redirect URLs as needed:
-
-```text
-https://drumvault-aaron.vercel.app/
-https://drumvault-aaron.vercel.app/index.html
-https://aarondanoob.github.io/drumvault-beta/
-https://aarondanoob.github.io/drumvault-beta/index.html
-http://localhost:3000/
-http://localhost:3000/index.html
-```
-
-Google Cloud should use the Supabase callback URL:
-
-```text
-https://YOUR_PROJECT_REF.supabase.co/auth/v1/callback
-```
-
-## Upload and download limits
-
-Current client-side limits:
-
-- Cover art: PNG, JPEG, or WebP up to 5 MB
-- Demo audio: up to 3 MP3/WAV files, 25 MB each
-- ZIP archive: 50 MB per file on the current configuration
-- External kit links: HTTPS links from `drive.google.com`, `docs.google.com`, `dropbox.com`, `mega.nz`, or `mediafire.com`; free kits only
-- Upload and edit source controls use a consistent ZIP/link toggle with matching responsive layout and validation states
-- Public previews: available without sign-in
-- Free ZIP downloads: require Google sign-in
-- Paid packs: download is disabled until purchase support is implemented
-
-The effective limit is also controlled by Supabase Storage settings and the project plan. Storage capacity, egress, database size, and monthly active users should be monitored before expanding the community.
+---
 
 ## Deployment
 
-### Vercel
-
-The `main` branch is connected to Vercel. Deploy from the repository root with:
+Deploy changes to Vercel production:
 
 ```bash
 npx vercel --prod
 ```
 
-### GitHub Pages
-
-GitHub Pages can serve the static `public/` directory from the `main` branch. In GitHub, open **Settings → Pages**, choose **Deploy from a branch**, select `main`, and choose `/public` if the Pages configuration offers that folder. Add the Pages URL to Supabase Auth redirect URLs before testing Google sign-in.
-
-The app's Supabase credentials and redirect origin must be configured for the Pages hostname as well as Vercel.
-
-The `main` branch is connected to Vercel:
-
-```bash
-npx vercel login
-npx vercel --prod
-```
-
-Production URL: [drumvault-aaron.vercel.app](https://drumvault-aaron.vercel.app/#/)
-
-### GitHub Pages
-
-The alternate deployment is available at [aarondanoob.github.io/drumvault-beta](https://aarondanoob.github.io/drumvault-beta/), served from the `gh-pages` branch.
-
-## Release checklist
-
-- [ ] Run the latest Supabase schema
-- [ ] Confirm Storage buckets and policies
-- [ ] Test Google login on another device
-- [ ] Upload a small free kit
-- [ ] Preview demos while signed out
-- [ ] Download the free kit while signed in
-- [ ] Test paid-pack download blocking
-- [ ] Test editing, deleting, hiding, drafting, and republishing
-- [ ] Confirm category filters, counts, and sorting
-- [ ] Check dashboard storage usage
-- [ ] Add screenshots under `docs/screenshots/`
-- [ ] Verify Supabase storage and egress usage
-
-## Known limitations
-
-- Paid checkout and purchase entitlements are not implemented.
-- Large uploads use direct browser-to-Storage transfer rather than resumable multipart uploads.
-- ZIP uploads receive client-side structure, path-traversal, entry-count, and decompression-ratio checks, but are not malware-scanned. Client-side checks can be bypassed; add trusted server-side scanning before accepting untrusted public uploads.
-- Production error monitoring, analytics, and rate limiting still need to be added for a larger public launch.
+Live Production URL: [**drumvault-aaron.vercel.app**](https://drumvault-aaron.vercel.app/#/)
 
 ---
 
 <div align="center">
 
-Built for producers who care about the sounds behind the track.
+Built for music producers, beatmakers, and sound designers.
 
-[Open DrumVault](https://drumvault-aaron.vercel.app/#/)
+[**Launch DrumVault**](https://drumvault-aaron.vercel.app/#/)
 
 </div>
