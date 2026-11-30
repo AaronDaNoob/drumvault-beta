@@ -46,7 +46,7 @@ Discover, preview, and download drumkits, soundkits, beat packs, vocal presets, 
   - **Cloud Source Links**: Provide external download links (Google Drive, Dropbox, OneDrive, Mega, MediaFire) for large or hosted libraries.
 - **Integrated Canvas Image Cropper**: Crop and frame square cover art and profile avatars in-browser with zoom slider and drag-to-position controls.
 - **Draft & Visibility Control**: Save kits as **Draft**, **Public**, or **Hidden**, with dashboard controls to republish, edit, or delete.
-- **Upload Draft Autosave**: Automatically persists form input in `localStorage` so in-progress uploads survive accidental refreshes or navigation.
+- **Upload Draft Autosave**: Automatically preserves work-in-progress input in `localStorage` across refreshes, and cleanly resets all form fields upon successful kit upload.
 - **Creator Dashboard**: View personal kit listings, visibility badges, download counters, and private archive storage quotas.
 
 ### Producer Profiles & Auth Safety
