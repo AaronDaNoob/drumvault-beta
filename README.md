@@ -14,7 +14,7 @@ Discover, preview, and download drumkits, soundkits, beat packs, vocal presets, 
 
 ## Highlights
 
-| 🎧 Explore & Play | 🎹 Key & BPM Engine | 🚀 Creator Studio | 🌐 Community & Identity |
+| Explore & Play | Key & BPM Engine | Creator Studio | Community & Identity |
 |---|---|---|---|
 | Persistent bottom audio player with multi-track demo queue | 100% in-browser audio analysis with zero server uploads | Dual-source releases: upload ZIPs or link Google Drive / Dropbox | Custom producer profiles with social links and follow network |
 | Live category filters with real-time counters & search | Dual engines: Essentia.js WASM + built-in harmonic detector | Built-in canvas square cropper for cover art & avatars | Dynamic topbar avatar with Google OAuth seed & protection |
@@ -24,14 +24,14 @@ Discover, preview, and download drumkits, soundkits, beat packs, vocal presets, 
 
 ## Features
 
-### 🎧 Audio & Catalog Experience
+### Audio & Catalog Experience
 - **Interactive Explore Feed**: Browse sounds with category filters (**All**, **Soundkit**, **Drumkit**, **Beat Pack**, **Vocal Presets**, **Samples**, **SFX**, **Free**, and **Paid**) with live count badges.
 - **Instant Search & Sorting**: Real-time substring search across sound titles and producer usernames with sorting by newest releases or download popularity.
 - **Persistent Bottom Player**: Global audio player that keeps playing seamlessly as you navigate between routes, complete with seek scrubber, volume control, mute, and track skipping.
 - **Multi-Track Demo Previews**: Soundkits support up to 3 demo preview tracks with interactive mini-player controls directly on kit detail cards.
 - **Direct Downloads**: One-click authenticated downloads for free public packs with signed URL security and download counters.
 
-### 🎹 Client-Side Key & BPM Analyzer (`#/analyzer`)
+### Client-Side Key & BPM Analyzer (`#/analyzer`)
 - **Zero-Upload Privacy**: Complete tempo and pitch extraction executed locally via Web Audio API and Web Workers—files never leave the client.
 - **Dual Key Detection Engines**:
   - **Essentia.js (WASM)**: KeyExtractor tuned for electronic music and modern beat production.
@@ -40,7 +40,7 @@ Discover, preview, and download drumkits, soundkits, beat packs, vocal presets, 
 - **Loop Region Key Detection**: Highlight any loop selection on the waveform canvas and click **Detect key in loop** to analyze specific musical phrases independently.
 - **Time-Stretch & Tempo Matcher**: Audition loops at 50%–150% speed with pitch-preservation or play at a specific target BPM.
 
-### 🛠️ Producer Studio & Upload Suite
+### Producer Studio & Upload Suite
 - **Flexible Soundkit Publishing**:
   - **Direct ZIP Archives**: Upload archive files up to 50 MB with client-side ZIP structure validation.
   - **Cloud Source Links**: Provide external download links (Google Drive, Dropbox, OneDrive, Mega, MediaFire) for large or hosted libraries.
@@ -49,13 +49,13 @@ Discover, preview, and download drumkits, soundkits, beat packs, vocal presets, 
 - **Upload Draft Autosave**: Automatically persists form input in `localStorage` so in-progress uploads survive accidental refreshes or navigation.
 - **Creator Dashboard**: View personal kit listings, visibility badges, download counters, and private archive storage quotas.
 
-### 👤 Producer Profiles & Auth Safety
+### Producer Profiles & Auth Safety
 - **Google OAuth via Supabase**: Seamless sign-in with automatic profile creation.
 - **Protected Profile Persistence**: Google account metadata seeds new profiles on signup, but custom display names, bios, usernames, social links, and uploaded avatars are strictly protected from being overwritten on subsequent logins.
 - **Social Integration**: Add links for SoundCloud, Instagram, and YouTube.
 - **Community Networking**: Follow/unfollow producers and like kits with real-time UI updates and follower/following explorer modals.
 
-### ⚡ Performance & Polish
+### Performance & Polish
 - **Single-File Vanilla Architecture**: Instant load times with zero heavy client framework overhead.
 - **Fluid Dark / Light Modes**: Instant theme toggle with automatic OS color-scheme detection.
 - **Responsive Layout**: Designed for phones, tablets, and desktop workstations.
