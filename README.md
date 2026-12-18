@@ -124,13 +124,9 @@ Open [http://localhost:3000](http://localhost:3000). DrumVault is static and req
 
 ---
 
-## Current Project Focus
+## Workflow
 
-DrumVault brings discovery, private audio analysis, and producer publishing into one focused workspace while keeping sound files and key/BPM processing close to the creator.
-
-## Producer Workflow
-
-Find a sound, audition it without losing your place, inspect its musical identity, and publish your own kit when inspiration turns into a release. DrumVault keeps discovery and creation in the same loop.
+Browse a kit, preview it without losing your place, check its key and BPM, and publish your own sounds when they are ready. Audio analysis stays in the browser and uploaded files remain under the project's storage rules.
 
 ## Deployment
 
