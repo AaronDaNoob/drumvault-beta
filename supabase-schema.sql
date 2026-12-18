@@ -1,4 +1,19 @@
-﻿create table if not exists public.profiles (
+﻿create table if not exists public.site_visits (
+  id uuid primary key default gen_random_uuid(),
+  visitor_id text unique not null,
+  last_seen timestamptz not null default now()
+);
+
+create table if not exists public.visit_events (
+  id uuid primary key default gen_random_uuid(),
+  visitor_id text not null,
+  visited_at timestamptz not null default now()
+);
+
+create index if not exists site_visits_last_seen_idx on public.site_visits (last_seen);
+create index if not exists visit_events_visited_at_idx on public.visit_events (visited_at);
+
+create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   username text unique not null,
   display_name text not null,
@@ -143,6 +158,8 @@ revoke all on function public.record_kit_download_v2(uuid) from public;
 grant execute on function public.record_kit_download_v2(uuid) to authenticated;
 notify pgrst, 'reload schema';
 
+alter table public.site_visits enable row level security;
+alter table public.visit_events enable row level security;
 alter table public.profiles enable row level security;
 alter table public.kits enable row level security;
 alter table public.demo_tracks enable row level security;
@@ -150,6 +167,17 @@ alter table public.downloads enable row level security;
 alter table public.follows enable row level security;
 alter table public.kit_likes enable row level security;
 alter table public.notifications enable row level security;
+
+drop policy if exists "public site visits are readable" on public.site_visits;
+drop policy if exists "public site visits are writable" on public.site_visits;
+drop policy if exists "public site visits are updatable" on public.site_visits;
+drop policy if exists "public visit events are readable" on public.visit_events;
+drop policy if exists "public visit events are writable" on public.visit_events;
+create policy "public site visits are readable" on public.site_visits for select using (true);
+create policy "public site visits are writable" on public.site_visits for insert with check (true);
+create policy "public site visits are updatable" on public.site_visits for update using (true) with check (true);
+create policy "public visit events are readable" on public.visit_events for select using (true);
+create policy "public visit events are writable" on public.visit_events for insert with check (true);
 
 drop policy if exists "public profiles are readable" on public.profiles;
 drop policy if exists "users can create own profile" on public.profiles;

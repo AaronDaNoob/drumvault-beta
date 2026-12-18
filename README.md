@@ -109,6 +109,7 @@ Open [http://localhost:3000](http://localhost:3000). DrumVault is static and req
 
 2. **Database Migrations** (run in Supabase SQL Editor in order):
    - [`supabase-schema.sql`](./supabase-schema.sql) — Core tables, RLS policies, and RPC functions
+   - [`supabase-visitor-metrics.sql`](./supabase-visitor-metrics.sql) — Visitor heartbeat and visit event tables required by the live counter
    - [`supabase-external-url-migration.sql`](./supabase-external-url-migration.sql) — Support for external download URLs
    - [`supabase-profile-safety.sql`](./supabase-profile-safety.sql) — Safe user trigger preventing OAuth metadata overwrites
 
