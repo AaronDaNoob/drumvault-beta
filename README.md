@@ -128,6 +128,10 @@ Open [http://localhost:3000](http://localhost:3000). DrumVault is static and req
 
 DrumVault brings discovery, private audio analysis, and producer publishing into one focused workspace while keeping sound files and key/BPM processing close to the creator.
 
+## Producer Workflow
+
+Find a sound, audition it without losing your place, inspect its musical identity, and publish your own kit when inspiration turns into a release. DrumVault keeps discovery and creation in the same loop.
+
 ## Deployment
 
 Deploy changes to Vercel production:
