@@ -719,7 +719,8 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
           return { reactions: nextReactions, failed: false, localOnly: true };
         }
         if (error) {
-          return { reactions: nextReactions, failed: false, localOnly: true, error: error.message || 'Reaction saved locally' };
+          // Reactions remain visible locally, but do not report this as a broken DM screen.
+          return { reactions: nextReactions, failed: false, localOnly: true };
         }
       } catch (err) {
         return { reactions: nextReactions, failed: false, localOnly: true, error: err?.message || 'Reaction saved locally' };

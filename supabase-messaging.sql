@@ -316,6 +316,11 @@ create policy "senders update own messages"
   on public.messages for update to authenticated
   using (sender_id = auth.uid())
   with check (sender_id = auth.uid());
+create policy "participants update reactions"
+  on public.messages for update to authenticated
+  using (public.is_conversation_participant(conversation_id, auth.uid()))
+  with check (public.is_conversation_participant(conversation_id, auth.uid()));
+grant update (reactions) on public.messages to authenticated;
 
 create policy "users manage own mutes"
   on public.conversation_mutes for all to authenticated
