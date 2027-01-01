@@ -384,7 +384,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
           .from('messages')
           .select('id, conversation_id, sender_id, body, reactions, created_at, deleted_at')
           .in('conversation_id', convIds)
-          .is('deleted_at', null)
+          .neq('deleted_at', 'hidden')
           .order('created_at', { ascending: true })
       ]);
 
@@ -394,7 +394,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
           .from('messages')
           .select('id, conversation_id, sender_id, body, created_at, deleted_at')
           .in('conversation_id', convIds)
-          .is('deleted_at', null)
+          .neq('deleted_at', 'hidden')
           .order('created_at', { ascending: true });
       }
 
@@ -565,7 +565,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         .from('messages')
         .select('id, conversation_id, sender_id, body, reactions, created_at, deleted_at')
         .eq('conversation_id', conversationId)
-        .is('deleted_at', null)
+        .neq('deleted_at', 'hidden')
         .order('created_at', { ascending: true });
 
       if (error && /reactions/i.test(error.message || '')) {
@@ -573,7 +573,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
           .from('messages')
           .select('id, conversation_id, sender_id, body, created_at, deleted_at')
           .eq('conversation_id', conversationId)
-          .is('deleted_at', null)
+          .neq('deleted_at', 'hidden')
           .order('created_at', { ascending: true });
         data = fallback.data;
         error = fallback.error;
@@ -590,8 +590,9 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
           ? normalizeReactions(m.reactions)
           : normalizeReactions(cachedById.get(String(m.id))?.reactions),
         createdAt: m.created_at,
-        status: 'sent'
-      }));
+status: 'sent',
+            deleted: !!m.deleted_at
+          }));
       const failedLocal = cached.filter((m) => m.status === 'failed');
       const merged = mergeMessageList(remote, failedLocal);
       saveConversationsToLocal(userId, [], { [conversationId]: merged });
