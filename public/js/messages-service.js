@@ -572,7 +572,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         conversationId: String(m.conversation_id),
         senderId: String(m.sender_id),
         body: String(m.body || ''),
-        reactions: m.reactions !== undefined
+        reactions: Object.keys(normalizeReactions(m.reactions)).length
           ? normalizeReactions(m.reactions)
           : normalizeReactions(cachedById.get(String(m.id))?.reactions),
         createdAt: m.created_at,
