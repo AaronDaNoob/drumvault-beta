@@ -40,7 +40,7 @@ Discover, preview, download, and publish drumkits, soundkits, beat packs, preset
 - Optimistic sends, failed-send retry, plain-text XSS-safe rendering, and cached local fallback when a cloud request is temporarily unavailable.
 - Presence statuses: **Online**, **DND**, and **Invisible**. DND suppresses unread badges; Invisible appears offline, hides visible activity, and suppresses remote Seen receipts.
 - Relative `Last online` labels and `Sent` / `Seen` receipts.
-- Emoji reactions (`❤️`, `🔥`, `😂`, `👍`, `😮`, plus picker), reaction pills, optimistic toggling, Supabase RPC sync, and local persistence fallback.
+- Emoji reactions (`❤️`, `🔥`, `😂`, `👍`, `😮`, plus picker), reaction pills, optimistic toggling on sent and received messages, Supabase RPC sync, and local persistence fallback.
 - Sender-only message deletion with a `Message deleted by sender` placeholder.
 - Supabase Realtime subscriptions plus visibility-aware polling for reliable cross-tab updates.
 
