@@ -699,6 +699,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
       ? list.map((m) => (String(m.id) === mid ? { ...m, reactions: nextReactions } : m))
       : [...list, { ...target, id: mid, conversationId: cid, reactions: nextReactions }];
     saveConversationsToLocal(userId, [], { [cid]: updatedList });
+    return { reactions: nextReactions, failed: false, localOnly: true };
 
     if (false && supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-') && !mid.startsWith('tmp-')) {
       try {
