@@ -9,6 +9,8 @@ create table if not exists public.conversations (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table public.conversations add column if not exists created_by uuid references public.profiles(id) on delete set null;
+alter table public.conversations add column if not exists updated_at timestamptz not null default now();
 
 create table if not exists public.conversation_participants (
   conversation_id uuid not null references public.conversations(id) on delete cascade,
@@ -165,9 +167,20 @@ alter table public.messages enable row level security;
 alter table public.conversation_mutes enable row level security;
 alter table public.message_reports enable row level security;
 
-drop policy if exists "participants read conversations" on public.conversations;
-drop policy if exists "authenticated create conversations" on public.conversations;
-drop policy if exists "participants update conversations" on public.conversations;
+do $$
+declare
+  pol record;
+begin
+  for pol in
+    select schemaname, tablename, policyname
+    from pg_policies
+    where schemaname = 'public'
+      and tablename in ('conversations', 'conversation_participants', 'messages', 'conversation_mutes', 'message_reports')
+  loop
+    execute format('drop policy if exists %I on %I.%I', pol.policyname, pol.schemaname, pol.tablename);
+  end loop;
+end $$;
+
 create policy "participants read conversations"
   on public.conversations for select to authenticated
   using (created_by = auth.uid() or public.is_conversation_participant(id, auth.uid()));
@@ -178,10 +191,10 @@ create policy "participants update conversations"
   on public.conversations for update to authenticated
   using (public.is_conversation_participant(id, auth.uid()))
   with check (public.is_conversation_participant(id, auth.uid()));
+create policy "creators delete empty conversations"
+  on public.conversations for delete to authenticated
+  using (created_by = auth.uid());
 
-drop policy if exists "participants read conversation_participants" on public.conversation_participants;
-drop policy if exists "participants insert conversation_participants" on public.conversation_participants;
-drop policy if exists "participants update own read state" on public.conversation_participants;
 create policy "participants read conversation_participants"
   on public.conversation_participants for select to authenticated
   using (user_id = auth.uid() or public.is_conversation_participant(conversation_id, auth.uid()));
@@ -196,9 +209,6 @@ create policy "participants update own read state"
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
-drop policy if exists "participants read messages" on public.messages;
-drop policy if exists "participants send messages" on public.messages;
-drop policy if exists "senders update own messages" on public.messages;
 create policy "participants read messages"
   on public.messages for select to authenticated
   using (public.is_conversation_participant(conversation_id, auth.uid()));
@@ -210,13 +220,11 @@ create policy "senders update own messages"
   using (sender_id = auth.uid())
   with check (sender_id = auth.uid());
 
-drop policy if exists "users manage own mutes" on public.conversation_mutes;
 create policy "users manage own mutes"
   on public.conversation_mutes for all to authenticated
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
-drop policy if exists "users create message reports" on public.message_reports;
 create policy "users create message reports"
   on public.message_reports for insert to authenticated
   with check (reporter_id = auth.uid());

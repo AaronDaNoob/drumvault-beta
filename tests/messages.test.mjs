@@ -147,7 +147,8 @@ test('Supabase direct insert fallback works without RETURNING select and preserv
               return { data: null, error: null };
             }
             if (table === 'conversation_participants') {
-              db.participants.push(this._payload);
+              if (Array.isArray(this._payload)) db.participants.push(...this._payload);
+              else db.participants.push(this._payload);
               return { data: null, error: null };
             }
             if (table === 'messages') {
@@ -214,4 +215,87 @@ test('Supabase direct insert fallback works without RETURNING select and preserv
   const retried = await service.sendMessage('user-1', conv.id, bad.message.body, { existingId: bad.message.id });
   assert.strictEqual(retried.failed, false);
   assert.strictEqual(db.messages.length, 2);
+});
+
+test('listConversations skips orphaned remote conversations and openConversation cleans up failed participant insert', async () => {
+  const storage = createMemoryStorage();
+  let allowParticipants = false;
+  const db = {
+    conversations: [{ id: 'orphan-conv', created_by: 'user-1', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }],
+    participants: [{ conversation_id: 'orphan-conv', user_id: 'user-1', last_read_at: null }],
+    messages: [],
+    profiles: [{ id: 'peer-2', username: 'eviltwan', display_name: 'Evil Twan', avatar_url: '' }]
+  };
+
+  const supabaseClient = {
+    async rpc() {
+      return { data: null, error: { code: 'PGRST202', message: 'RPC not found' } };
+    },
+    from(table) {
+      const filters = {};
+      const builder = {
+        _op: 'select',
+        _payload: null,
+        select() { return this; },
+        insert(payload) { this._op = 'insert'; this._payload = payload; return this; },
+        delete() { this._op = 'delete'; return this; },
+        eq(col, val) { filters[col] = val; return this; },
+        in(col, vals) { filters[col + '_in'] = vals; return this; },
+        is() { return this; },
+        order() { return this; },
+        then(onFulfilled, onRejected) { return builder._exec().then(onFulfilled, onRejected); },
+        async _exec() {
+          if (this._op === 'insert') {
+            if (table === 'conversations') {
+              db.conversations.push({ created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...this._payload });
+              return { data: null, error: null };
+            }
+            if (table === 'conversation_participants') {
+              if (!allowParticipants) return { data: null, error: { code: '42501', message: 'RLS blocked peer insert' } };
+              if (Array.isArray(this._payload)) db.participants.push(...this._payload);
+              else db.participants.push(this._payload);
+              return { data: null, error: null };
+            }
+          }
+          if (this._op === 'delete' && table === 'conversations') {
+            db.conversations = db.conversations.filter((c) => c.id !== filters.id);
+            return { data: null, error: null };
+          }
+          if (table === 'conversation_participants') {
+            let rows = db.participants;
+            if (filters.user_id) rows = rows.filter((r) => r.user_id === filters.user_id);
+            if (filters.conversation_id_in) rows = rows.filter((r) => filters.conversation_id_in.includes(r.conversation_id));
+            return { data: rows, error: null };
+          }
+          if (table === 'conversations') {
+            let rows = db.conversations;
+            if (filters.id_in) rows = rows.filter((r) => filters.id_in.includes(r.id));
+            return { data: rows, error: null };
+          }
+          if (table === 'messages') return { data: db.messages, error: null };
+          if (table === 'profiles') return { data: db.profiles, error: null };
+          return { data: [], error: null };
+        }
+      };
+      return builder;
+    }
+  };
+
+  const service = createMessagesService({ supabaseClient, storage });
+  const initial = await service.listConversations('user-1');
+  assert.strictEqual(initial.length, 0);
+
+  const localConv = await service.openConversation('user-1', { id: 'peer-2', username: 'eviltwan', display_name: 'Evil Twan' });
+  assert.strictEqual(localConv.localOnly, true);
+  assert.strictEqual(db.conversations.length, 1);
+
+  const localSent = await service.sendMessage('user-1', localConv.id, 'Draft local hello');
+  assert.strictEqual(localSent.failed, false);
+
+  allowParticipants = true;
+  const upgraded = await service.openConversation('user-1', { id: 'peer-2', username: 'eviltwan', display_name: 'Evil Twan' });
+  assert.strictEqual(upgraded.localOnly, false);
+  const afterUpgrade = await service.listConversations('user-1');
+  assert.strictEqual(afterUpgrade.length, 1);
+  assert.strictEqual(afterUpgrade[0].id, upgraded.id);
 });

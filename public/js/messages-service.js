@@ -265,8 +265,14 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         }
       }
 
-      const remoteConvs = (convRes.data || []).map((c) => {
+      const remoteConvs = [];
+      for (const c of convRes.data || []) {
         const cid = String(c.id);
+        const cachedConv = localById.get(cid);
+        const peer = peerByConv.get(cid) || cachedConv?.peer || null;
+        if (!peer || peer.id === 'unknown') {
+          if (!allPartsRes.error) continue;
+        }
         const cachedMsgs = local.messagesByConv[cid] || [];
         const failedLocal = cachedMsgs.filter((m) => m.status === 'failed');
         const list = msgsRes.error
@@ -275,17 +281,20 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         if (!msgsRes.error) msgsByConv.set(cid, list);
         const last = list[list.length - 1] || null;
         const lastReadAt = myReadMap.get(cid) || null;
-        const cachedConv = localById.get(cid);
-        return {
+        remoteConvs.push({
           id: cid,
-          peer: peerByConv.get(cid) || cachedConv?.peer || normalizeParticipant({ id: 'unknown', displayName: 'Producer' }),
+          peer: peer || normalizeParticipant({ id: 'unknown', displayName: 'Producer' }),
           lastMessage: last ? last.body : (cachedConv?.lastMessage || ''),
           updatedAt: last?.createdAt || c.updated_at || c.created_at,
           lastReadAt,
           unreadCount: computeUnreadForConversation(list, userId, lastReadAt),
           localOnly: false
-        };
-      });
+        });
+      }
+
+      if (!remoteConvs.length && convIds.length && (allPartsRes.error || !(convRes.data || []).length)) {
+        return sortConversations(local.conversations);
+      }
 
       const remotePeerIds = new Set(remoteConvs.map((c) => String(c.peer.id)));
       const keptLocal = local.conversations.filter((c) => c.localOnly && !remotePeerIds.has(String(c.peer?.id)));
@@ -319,6 +328,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
 
     const now = new Date().toISOString();
     let remoteId = null;
+    let syncError = '';
 
     if (supabaseClient) {
       try {
@@ -327,9 +337,11 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         });
         if (!rpcErr && rpcId) {
           remoteId = String(rpcId);
+        } else if (rpcErr) {
+          syncError = rpcErr.message || '';
         }
-      } catch {
-        // RPC may not be deployed yet; fall back to direct table inserts
+      } catch (e) {
+        syncError = e?.message || '';
       }
 
       if (!remoteId) {
@@ -340,26 +352,37 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
             .insert({ id: candidateId, created_by: userId });
 
           if (!convErr) {
-            const { error: selfErr } = await supabaseClient
+            const { error: partErr } = await supabaseClient
               .from('conversation_participants')
-              .insert({ conversation_id: candidateId, user_id: userId, last_read_at: now });
-
-            if (!selfErr) {
-              const { error: peerErr } = await supabaseClient
-                .from('conversation_participants')
-                .insert({ conversation_id: candidateId, user_id: peer.id });
-              if (!peerErr) {
-                remoteId = candidateId;
+              .insert([
+                { conversation_id: candidateId, user_id: userId, last_read_at: now },
+                { conversation_id: candidateId, user_id: peer.id }
+              ]);
+            if (!partErr) {
+              remoteId = candidateId;
+              syncError = '';
+            } else {
+              syncError = partErr.message || syncError;
+              try {
+                await supabaseClient.from('conversations').delete().eq('id', candidateId).eq('created_by', userId);
+              } catch {
+                // Ignore cleanup failure under RLS
               }
             }
+          } else {
+            syncError = convErr.message || syncError;
           }
-        } catch {
-          // Fall back to local store if DB RLS blocks peer participant insertion
+        } catch (e) {
+          syncError = e?.message || syncError;
         }
       }
     }
 
     if (existing && !remoteId) {
+      if (syncError && !existing.syncError) {
+        existing.syncError = syncError;
+        saveConversationsToLocal(userId, [existing]);
+      }
       return existing;
     }
 
@@ -370,10 +393,19 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
       updatedAt: existing?.updatedAt || now,
       lastReadAt: now,
       unreadCount: 0,
-      localOnly: !remoteId
+      localOnly: !remoteId,
+      ...(remoteId ? {} : { syncError })
     };
-    const existingMsgs = existing?.id ? (readLocalStore(storage, userId).messagesByConv[existing.id] || []) : [];
-    saveConversationsToLocal(userId, [created], { [created.id]: existingMsgs });
+    const stored = readLocalStore(storage, userId);
+    const existingMsgs = existing?.id
+      ? (stored.messagesByConv[existing.id] || [])
+      : (stored.messagesByConv[created.id] || []);
+    if (existing?.localOnly && remoteId && existing.id !== created.id) {
+      stored.conversations = stored.conversations.filter((c) => String(c.id) !== String(existing.id));
+      delete stored.messagesByConv[existing.id];
+      writeLocalStore(storage, userId, stored);
+    }
+    saveConversationsToLocal(userId, [created], existingMsgs.length ? { [created.id]: existingMsgs } : null);
     return created;
   }
 
@@ -414,8 +446,14 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
 
   async function markConversationRead(userId, conversationId) {
     if (!userId || !conversationId) return;
-    const now = new Date().toISOString();
     const local = readLocalStore(storage, userId);
+    const msgs = local.messagesByConv[String(conversationId)] || [];
+    let maxMs = Date.now();
+    for (const m of msgs) {
+      const t = Date.parse(m?.createdAt || '');
+      if (Number.isFinite(t) && t > maxMs) maxMs = t;
+    }
+    const now = new Date(maxMs).toISOString();
     const target = local.conversations.find((c) => String(c.id) === String(conversationId));
     if (target) {
       target.unreadCount = 0;
