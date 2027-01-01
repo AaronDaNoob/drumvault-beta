@@ -223,6 +223,12 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
           .order('created_at', { ascending: true })
       ]);
 
+      if (convRes.error) {
+        return sortConversations(local.conversations);
+      }
+
+      const localById = new Map(local.conversations.map((c) => [String(c.id), c]));
+
       const peerIds = [...new Set((allPartsRes.data || [])
         .map((p) => String(p.user_id))
         .filter((uid) => uid !== String(userId)))];
@@ -244,28 +250,36 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
       }
 
       const msgsByConv = new Map();
-      for (const m of msgsRes.data || []) {
-        const cid = String(m.conversation_id);
-        if (!msgsByConv.has(cid)) msgsByConv.set(cid, []);
-        msgsByConv.get(cid).push({
-          id: String(m.id),
-          conversationId: cid,
-          senderId: String(m.sender_id),
-          body: String(m.body || ''),
-          createdAt: m.created_at,
-          status: 'sent'
-        });
+      if (!msgsRes.error) {
+        for (const m of msgsRes.data || []) {
+          const cid = String(m.conversation_id);
+          if (!msgsByConv.has(cid)) msgsByConv.set(cid, []);
+          msgsByConv.get(cid).push({
+            id: String(m.id),
+            conversationId: cid,
+            senderId: String(m.sender_id),
+            body: String(m.body || ''),
+            createdAt: m.created_at,
+            status: 'sent'
+          });
+        }
       }
 
       const remoteConvs = (convRes.data || []).map((c) => {
         const cid = String(c.id);
-        const list = msgsByConv.get(cid) || [];
+        const cachedMsgs = local.messagesByConv[cid] || [];
+        const failedLocal = cachedMsgs.filter((m) => m.status === 'failed');
+        const list = msgsRes.error
+          ? cachedMsgs
+          : mergeMessageList(msgsByConv.get(cid) || [], failedLocal);
+        if (!msgsRes.error) msgsByConv.set(cid, list);
         const last = list[list.length - 1] || null;
         const lastReadAt = myReadMap.get(cid) || null;
+        const cachedConv = localById.get(cid);
         return {
           id: cid,
-          peer: peerByConv.get(cid) || normalizeParticipant({ id: 'unknown', displayName: 'Producer' }),
-          lastMessage: last ? last.body : '',
+          peer: peerByConv.get(cid) || cachedConv?.peer || normalizeParticipant({ id: 'unknown', displayName: 'Producer' }),
+          lastMessage: last ? last.body : (cachedConv?.lastMessage || ''),
           updatedAt: last?.createdAt || c.updated_at || c.created_at,
           lastReadAt,
           unreadCount: computeUnreadForConversation(list, userId, lastReadAt),
@@ -295,7 +309,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
 
     const current = await listConversations(userId);
     const existing = findDirectConversation(current, peer.id);
-    if (existing) {
+    if (existing && (!existing.localOnly || !supabaseClient)) {
       if (peer.username && !existing.peer.username) {
         existing.peer = { ...existing.peer, ...peer };
         saveConversationsToLocal(userId, [existing]);
@@ -308,38 +322,58 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
 
     if (supabaseClient) {
       try {
-        const { data: conv, error: convErr } = await supabaseClient
-          .from('conversations')
-          .insert({ created_by: userId })
-          .select('id, created_at, updated_at')
-          .single();
-
-        if (!convErr && conv?.id) {
-          const { error: partErr } = await supabaseClient
-            .from('conversation_participants')
-            .insert([
-              { conversation_id: conv.id, user_id: userId, last_read_at: now },
-              { conversation_id: conv.id, user_id: peer.id }
-            ]);
-          if (!partErr) {
-            remoteId = String(conv.id);
-          }
+        const { data: rpcId, error: rpcErr } = await supabaseClient.rpc('get_or_create_direct_conversation', {
+          peer_id: peer.id
+        });
+        if (!rpcErr && rpcId) {
+          remoteId = String(rpcId);
         }
       } catch {
-        // Fall back to local store if DB RLS blocks peer participant insertion
+        // RPC may not be deployed yet; fall back to direct table inserts
       }
+
+      if (!remoteId) {
+        try {
+          const candidateId = makeUuid();
+          const { error: convErr } = await supabaseClient
+            .from('conversations')
+            .insert({ id: candidateId, created_by: userId });
+
+          if (!convErr) {
+            const { error: selfErr } = await supabaseClient
+              .from('conversation_participants')
+              .insert({ conversation_id: candidateId, user_id: userId, last_read_at: now });
+
+            if (!selfErr) {
+              const { error: peerErr } = await supabaseClient
+                .from('conversation_participants')
+                .insert({ conversation_id: candidateId, user_id: peer.id });
+              if (!peerErr) {
+                remoteId = candidateId;
+              }
+            }
+          }
+        } catch {
+          // Fall back to local store if DB RLS blocks peer participant insertion
+        }
+      }
+    }
+
+    if (existing && !remoteId) {
+      return existing;
     }
 
     const created = {
       id: remoteId || `local-${makeUuid()}`,
       peer,
-      lastMessage: '',
-      updatedAt: now,
+      lastMessage: existing?.lastMessage || '',
+      updatedAt: existing?.updatedAt || now,
       lastReadAt: now,
       unreadCount: 0,
       localOnly: !remoteId
     };
-    saveConversationsToLocal(userId, [created], { [created.id]: [] });
+    const existingMsgs = existing?.id ? (readLocalStore(storage, userId).messagesByConv[existing.id] || []) : [];
+    saveConversationsToLocal(userId, [created], { [created.id]: existingMsgs });
     return created;
   }
 
@@ -426,25 +460,56 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
     const isRemoteConv = supabaseClient && !cid.startsWith('local-') && !(conv && conv.localOnly);
     if (isRemoteConv) {
       try {
-        const { data, error } = await supabaseClient
+        const msgId = makeUuid();
+        let { data, error } = await supabaseClient
           .from('messages')
-          .insert({ conversation_id: cid, sender_id: userId, body: check.body })
+          .insert({ id: msgId, conversation_id: cid, sender_id: userId, body: check.body })
           .select('id, conversation_id, sender_id, body, created_at')
           .single();
 
-        if (error) throw error;
+        if (error && (error.code === 'P0001' || /not a conversation participant/i.test(error.message || ''))) {
+          await supabaseClient
+            .from('conversation_participants')
+            .insert({ conversation_id: cid, user_id: userId, last_read_at: now });
+          const retryRes = await supabaseClient
+            .from('messages')
+            .insert({ id: msgId, conversation_id: cid, sender_id: userId, body: check.body })
+            .select('id, conversation_id, sender_id, body, created_at')
+            .single();
+          data = retryRes.data;
+          error = retryRes.error;
+        }
+
+        if (error) {
+          const minRes = await supabaseClient
+            .from('messages')
+            .insert({ id: msgId, conversation_id: cid, sender_id: userId, body: check.body });
+          if (minRes.error) throw error;
+          data = {
+            id: msgId,
+            conversation_id: cid,
+            sender_id: userId,
+            body: check.body,
+            created_at: now
+          };
+        }
+
         const saved = {
-          id: String(data.id),
+          id: String(data?.id || msgId),
           conversationId: cid,
-          senderId: String(data.sender_id),
-          body: String(data.body),
-          createdAt: data.created_at || now,
+          senderId: String(data?.sender_id || userId),
+          body: String(data?.body || check.body),
+          createdAt: data?.created_at || now,
           status: 'sent'
         };
-        await supabaseClient
-          .from('conversations')
-          .update({ updated_at: saved.createdAt })
-          .eq('id', cid);
+        try {
+          await supabaseClient
+            .from('conversations')
+            .update({ updated_at: saved.createdAt })
+            .eq('id', cid);
+        } catch {
+          // Non-fatal if conversations update is handled by DB trigger
+        }
 
         const nextList = mergeMessageList(list.filter((m) => m.id !== tempId), [saved]);
         saveConversationsToLocal(
@@ -485,6 +550,20 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         { event: 'INSERT', schema: 'public', table: 'messages' },
         (payload) => {
           if (typeof onEvent === 'function') onEvent(payload.new);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'messages' },
+        (payload) => {
+          if (typeof onEvent === 'function') onEvent(payload.new);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'conversation_participants', filter: `user_id=eq.${userId}` },
+        (payload) => {
+          if (typeof onEvent === 'function') onEvent({ conversation_id: payload.new?.conversation_id });
         }
       )
       .subscribe();

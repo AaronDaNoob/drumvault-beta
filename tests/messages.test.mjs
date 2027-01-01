@@ -103,3 +103,115 @@ test('isUserOnline detects recent last_seen within 5 minutes', () => {
   assert.strictEqual(isUserOnline(new Date(now - 60_000).toISOString(), 'online', now), true);
   assert.strictEqual(isUserOnline(new Date(now - 10 * 60_000).toISOString(), 'offline', now), false);
 });
+
+test('Supabase direct insert fallback works without RETURNING select and preserves failed messages on error', async () => {
+  const storage = createMemoryStorage();
+  const db = {
+    conversations: [],
+    participants: [],
+    messages: [],
+    profiles: [{ id: 'peer-2', username: 'eviltwan', display_name: 'Evil Twan', avatar_url: '' }]
+  };
+  let failMessageInsert = false;
+
+  const supabaseClient = {
+    async rpc() {
+      return { data: null, error: { code: 'PGRST202', message: 'RPC not found' } };
+    },
+    from(table) {
+      const filters = {};
+      const builder = {
+        _op: 'select',
+        _payload: null,
+        _selected: false,
+        select() { this._selected = true; return this; },
+        insert(payload) { this._op = 'insert'; this._payload = payload; return this; },
+        update(payload) { this._op = 'update'; this._payload = payload; return this; },
+        eq(col, val) { filters[col] = val; return this; },
+        in(col, vals) { filters[col + '_in'] = vals; return this; },
+        is() { return this; },
+        order() { return this; },
+        async single() {
+          const res = await builder._exec();
+          if (res.error) return { data: null, error: res.error };
+          return { data: Array.isArray(res.data) ? res.data[0] : res.data, error: null };
+        },
+        then(onFulfilled, onRejected) {
+          return builder._exec().then(onFulfilled, onRejected);
+        },
+        async _exec() {
+          if (this._op === 'insert') {
+            if (table === 'conversations') {
+              const row = { created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...this._payload };
+              db.conversations.push(row);
+              return { data: null, error: null };
+            }
+            if (table === 'conversation_participants') {
+              db.participants.push(this._payload);
+              return { data: null, error: null };
+            }
+            if (table === 'messages') {
+              if (failMessageInsert) return { data: null, error: { message: 'Temporary DB error' } };
+              if (this._selected) {
+                return { data: null, error: { code: '42501', message: 'Select blocked on insert' } };
+              }
+              const row = { created_at: new Date().toISOString(), deleted_at: null, ...this._payload };
+              db.messages.push(row);
+              return { data: [row], error: null };
+            }
+          }
+          if (this._op === 'update') {
+            return { data: null, error: null };
+          }
+          if (table === 'conversation_participants') {
+            let rows = db.participants;
+            if (filters.user_id) rows = rows.filter((r) => r.user_id === filters.user_id);
+            if (filters.conversation_id_in) rows = rows.filter((r) => filters.conversation_id_in.includes(r.conversation_id));
+            return { data: rows, error: null };
+          }
+          if (table === 'conversations') {
+            let rows = db.conversations;
+            if (filters.id_in) rows = rows.filter((r) => filters.id_in.includes(r.id));
+            return { data: rows, error: null };
+          }
+          if (table === 'messages') {
+            let rows = db.messages;
+            if (filters.conversation_id) rows = rows.filter((r) => r.conversation_id === filters.conversation_id);
+            if (filters.conversation_id_in) rows = rows.filter((r) => filters.conversation_id_in.includes(r.conversation_id));
+            return { data: rows, error: null };
+          }
+          if (table === 'profiles') {
+            return { data: db.profiles, error: null };
+          }
+          return { data: [], error: null };
+        }
+      };
+      return builder;
+    }
+  };
+
+  const service = createMessagesService({ supabaseClient, storage });
+  const conv = await service.openConversation('user-1', { id: 'peer-2', username: 'eviltwan', display_name: 'Evil Twan' });
+  assert.strictEqual(conv.localOnly, false);
+  assert.strictEqual(db.conversations.length, 1);
+  assert.strictEqual(db.participants.length, 2);
+
+  const ok = await service.sendMessage('user-1', conv.id, 'Yo sending via fallback!');
+  assert.strictEqual(ok.failed, false);
+  assert.strictEqual(db.messages.length, 1);
+
+  failMessageInsert = true;
+  const bad = await service.sendMessage('user-1', conv.id, 'This fails temporarily');
+  assert.strictEqual(bad.failed, true);
+
+  const listAfter = await service.listConversations('user-1');
+  assert.strictEqual(listAfter.length, 1);
+  const msgs = await service.loadMessages('user-1', conv.id);
+  assert.strictEqual(msgs.length, 2);
+  assert.strictEqual(msgs[1].status, 'failed');
+
+  failMessageInsert = false;
+  const retried = await service.sendMessage('user-1', conv.id, bad.message.body, { existingId: bad.message.id });
+  assert.strictEqual(retried.failed, false);
+  assert.strictEqual(db.messages.length, 2);
+});
