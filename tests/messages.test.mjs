@@ -6,7 +6,12 @@ import {
   createMessagesService,
   filterConversations,
   findDirectConversation,
+  formatLastOnline,
+  getVisiblePresence,
+  isMessageSeen,
   isUserOnline,
+  normalizePresenceStatus,
+  toggleReactionMap,
   validateMessageBody
 } from '../public/js/messages-service.js';
 
@@ -383,4 +388,80 @@ test('sendMessage upgrades an existing localOnly conversation when Supabase beco
   assert.strictEqual(list.length, 1);
   assert.strictEqual(list[0].id, 'remote-conv-1');
   assert.strictEqual(list[0].localOnly, false);
+});
+
+test('presence statuses mask invisible as offline and formatLastOnline renders relative times', () => {
+  const now = Date.now();
+  assert.strictEqual(normalizePresenceStatus('DND'), 'dnd');
+  assert.strictEqual(normalizePresenceStatus('invisible'), 'invisible');
+  assert.strictEqual(normalizePresenceStatus('weird'), 'offline');
+
+  assert.strictEqual(getVisiblePresence({ presence_status: 'online', last_seen_at: new Date(now).toISOString() }, now), 'online');
+  assert.strictEqual(getVisiblePresence({ presence_status: 'dnd', last_seen_at: new Date(now).toISOString() }, now), 'dnd');
+  assert.strictEqual(getVisiblePresence({ presence_status: 'invisible', last_seen_at: new Date(now).toISOString() }, now), 'offline');
+  assert.strictEqual(getVisiblePresence({ presence_status: 'online', last_seen_at: new Date(now - 6 * 60_000).toISOString() }, now), 'offline');
+
+  assert.strictEqual(formatLastOnline(new Date(now - 5 * 60_000).toISOString(), now), 'Last online 5m ago');
+  assert.strictEqual(formatLastOnline(new Date(now - 2 * 3600_000).toISOString(), now), 'Last online 2h ago');
+  assert.strictEqual(formatLastOnline(null, now), 'Offline');
+});
+
+test('isMessageSeen and suppressRemote respect invisible mode', async () => {
+  const t1 = '2027-01-01T10:00:00.000Z';
+  const t2 = '2027-01-01T10:05:00.000Z';
+  assert.strictEqual(isMessageSeen({ senderId: 'user-1', createdAt: t1 }, null, 'user-1'), false);
+  assert.strictEqual(isMessageSeen({ senderId: 'user-1', createdAt: t2 }, t1, 'user-1'), false);
+  assert.strictEqual(isMessageSeen({ senderId: 'user-1', createdAt: t1 }, t2, 'user-1'), true);
+  assert.strictEqual(isMessageSeen({ senderId: 'peer-2', createdAt: t1 }, t2, 'user-1'), false);
+
+  const storage = createMemoryStorage();
+  let remoteReadUpdates = 0;
+  const supabaseClient = {
+    async rpc() { return { data: 'conv-1', error: null }; },
+    from(table) {
+      return {
+        _op: 'select',
+        select() { return this; },
+        update() { this._op = 'update'; return this; },
+        eq() { return this; },
+        in() { return this; },
+        is() { return this; },
+        order() { return this; },
+        then(onFulfilled, onRejected) {
+          if (this._op === 'update' && table === 'conversation_participants') remoteReadUpdates += 1;
+          return Promise.resolve({ data: [], error: null }).then(onFulfilled, onRejected);
+        }
+      };
+    }
+  };
+
+  const service = createMessagesService({ supabaseClient, storage });
+  const conv = await service.openConversation('user-1', { id: 'peer-2', username: 'eviltwan', display_name: 'Evil Twan' });
+  await service.markConversationRead('user-1', conv.id, t2, { suppressRemote: true });
+  assert.strictEqual(remoteReadUpdates, 0);
+
+  await service.markConversationRead('user-1', conv.id, t2, { suppressRemote: false });
+  assert.strictEqual(remoteReadUpdates, 1);
+});
+
+test('toggleReactionMap and toggleReaction add, toggle off, and persist emoji reactions', async () => {
+  const m1 = toggleReactionMap({}, '🔥', 'user-1');
+  assert.deepStrictEqual(m1, { '🔥': ['user-1'] });
+  const m2 = toggleReactionMap(m1, '🔥', 'peer-2');
+  assert.deepStrictEqual(m2, { '🔥': ['user-1', 'peer-2'] });
+  const m3 = toggleReactionMap(m2, '🔥', 'user-1');
+  assert.deepStrictEqual(m3, { '🔥': ['peer-2'] });
+  const m4 = toggleReactionMap(m3, '🔥', 'peer-2');
+  assert.deepStrictEqual(m4, {});
+
+  const storage = createMemoryStorage();
+  const service = createMessagesService({ supabaseClient: null, storage });
+  const conv = await service.openConversation('user-1', { id: 'peer-2', username: 'eviltwan', display_name: 'Evil Twan' });
+  const sent = await service.sendMessage('user-1', conv.id, 'Fire kit!');
+  const r1 = await service.toggleReaction('user-1', conv.id, sent.message.id, '❤️');
+  assert.strictEqual(r1.failed, false);
+  assert.deepStrictEqual(r1.reactions, { '❤️': ['user-1'] });
+
+  const reloaded = await service.loadMessages('user-1', conv.id);
+  assert.deepStrictEqual(reloaded[0].reactions, { '❤️': ['user-1'] });
 });

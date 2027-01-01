@@ -25,10 +25,12 @@ create table if not exists public.messages (
   conversation_id uuid not null references public.conversations(id) on delete cascade,
   sender_id uuid not null references public.profiles(id) on delete cascade,
   body text not null check (char_length(trim(body)) > 0 and char_length(body) <= 2000),
+  reactions jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   edited_at timestamptz,
   deleted_at timestamptz
 );
+alter table public.messages add column if not exists reactions jsonb not null default '{}'::jsonb;
 
 create table if not exists public.conversation_mutes (
   conversation_id uuid not null references public.conversations(id) on delete cascade,
@@ -170,6 +172,68 @@ $$;
 
 revoke all on function public.get_or_create_direct_conversation(uuid) from public;
 grant execute on function public.get_or_create_direct_conversation(uuid) to authenticated;
+
+create or replace function public.toggle_message_reaction(target_message_id uuid, target_emoji text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  me uuid := auth.uid();
+  conv_id uuid;
+  clean_emoji text := btrim(coalesce(target_emoji, ''));
+  current_map jsonb;
+  arr jsonb;
+  next_arr jsonb;
+begin
+  if me is null then
+    raise exception 'Authentication required';
+  end if;
+  if clean_emoji = '' or char_length(clean_emoji) > 16 then
+    raise exception 'Invalid reaction emoji';
+  end if;
+
+  select conversation_id, coalesce(reactions, '{}'::jsonb)
+    into conv_id, current_map
+  from public.messages
+  where id = target_message_id
+    and deleted_at is null;
+
+  if conv_id is null then
+    raise exception 'Message not found';
+  end if;
+
+  if not public.is_conversation_participant(conv_id, me) then
+    raise exception 'Not a conversation participant';
+  end if;
+
+  arr := coalesce(current_map -> clean_emoji, '[]'::jsonb);
+  if arr ? me::text then
+    select coalesce(jsonb_agg(val), '[]'::jsonb)
+      into next_arr
+    from jsonb_array_elements_text(arr) as t(val)
+    where val <> me::text;
+  else
+    next_arr := arr || jsonb_build_array(me::text);
+  end if;
+
+  if jsonb_array_length(next_arr) = 0 then
+    current_map := current_map - clean_emoji;
+  else
+    current_map := jsonb_set(current_map, array[clean_emoji], next_arr, true);
+  end if;
+
+  update public.messages
+  set reactions = current_map
+  where id = target_message_id;
+
+  return current_map;
+end;
+$$;
+
+revoke all on function public.toggle_message_reaction(uuid, text) from public;
+grant execute on function public.toggle_message_reaction(uuid, text) to authenticated;
 
 alter table public.conversations enable row level security;
 alter table public.conversation_participants enable row level security;

@@ -6,6 +6,7 @@
  * @property {string} username
  * @property {string} displayName
  * @property {string} avatarUrl
+ * @property {'online'|'dnd'|'invisible'|'offline'} [presenceStatus]
  * @property {boolean} [online]
  * @property {string|null} [lastSeenAt]
  *
@@ -16,6 +17,7 @@
  * @property {string} body
  * @property {string} createdAt
  * @property {'sent'|'sending'|'failed'} [status]
+ * @property {Record<string, string[]>} [reactions]
  *
  * @typedef {Object} Conversation
  * @property {string} id
@@ -23,32 +25,114 @@
  * @property {string} lastMessage
  * @property {string} updatedAt
  * @property {string|null} lastReadAt
+ * @property {string|null} [peerLastReadAt]
  * @property {number} unreadCount
  * @property {boolean} [localOnly]
  */
 
 export const MAX_MESSAGE_LENGTH = 2000;
+export const PRESENCE_STATUSES = ['online', 'dnd', 'invisible', 'offline'];
+export const QUICK_REACTIONS = ['❤️', '🔥', '😂', '👍', '😮'];
+export const EXTRA_REACTIONS = ['🙏', '💯', '👏', '🥁', '🎹', '🎧', '💀', '👀', '🚀', '✨'];
 const STORAGE_PREFIX = 'drumvault-dm-v1:';
 
-export function isUserOnline(lastSeenAt, presenceStatus, nowMs = Date.now()) {
-  if (presenceStatus === 'online') {
-    if (!lastSeenAt) return true;
+export function normalizePresenceStatus(raw) {
+  const v = String(raw || '').toLowerCase().trim();
+  return PRESENCE_STATUSES.includes(v) ? v : 'offline';
+}
+
+export function getVisiblePresence(raw = {}, nowMs = Date.now()) {
+  const status = normalizePresenceStatus(raw.presence_status ?? raw.presenceStatus);
+  if (status === 'invisible') return 'offline';
+  const lastSeenAt = raw.last_seen_at ?? raw.lastSeenAt ?? null;
+  if (!lastSeenAt) {
+    return status === 'online' || status === 'dnd' ? 'offline' : 'offline';
   }
+  const ts = new Date(lastSeenAt).getTime();
+  const active = Number.isFinite(ts) && nowMs - ts <= 5 * 60_000;
+  if (!active) return 'offline';
+  return status === 'dnd' ? 'dnd' : status === 'online' ? 'online' : 'offline';
+}
+
+export function isUserOnline(lastSeenAt, presenceStatus, nowMs = Date.now()) {
+  const st = normalizePresenceStatus(presenceStatus);
+  if (st === 'invisible') return false;
+  if (st === 'online' && !lastSeenAt) return true;
   if (!lastSeenAt) return false;
   const ts = new Date(lastSeenAt).getTime();
   return Number.isFinite(ts) && nowMs - ts <= 5 * 60_000;
 }
 
+export function formatLastOnline(lastSeenAt, nowMs = Date.now()) {
+  if (!lastSeenAt) return 'Offline';
+  const d = new Date(lastSeenAt);
+  const ts = d.getTime();
+  if (!Number.isFinite(ts)) return 'Offline';
+  const diff = Math.max(0, nowMs - ts);
+  if (diff < 60_000) return 'Last online just now';
+  if (diff < 3600_000) return `Last online ${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86_400_000) {
+    const startOfToday = new Date(nowMs);
+    startOfToday.setHours(0, 0, 0, 0);
+    if (ts < startOfToday.getTime() && diff >= 12 * 3600_000) return 'Last online yesterday';
+    return `Last online ${Math.floor(diff / 3600_000)}h ago`;
+  }
+  if (diff < 2 * 86_400_000) return 'Last online yesterday';
+  if (diff < 7 * 86_400_000) return `Last online ${Math.floor(diff / 86_400_000)}d ago`;
+  return `Last online ${d.toLocaleDateString('en', { month: 'short', day: 'numeric' })}`;
+}
+
+export function normalizeReactions(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [emoji, users] of Object.entries(raw)) {
+    const clean = String(emoji || '').trim();
+    if (!clean || !Array.isArray(users)) continue;
+    const unique = [...new Set(users.map((u) => String(u || '').trim()).filter(Boolean))];
+    if (unique.length) out[clean] = unique;
+  }
+  return out;
+}
+
+export function toggleReactionMap(reactions, emoji, userId) {
+  const clean = String(emoji || '').trim();
+  const uid = String(userId || '').trim();
+  if (!clean || !uid) return normalizeReactions(reactions);
+  const next = normalizeReactions(reactions);
+  const cur = next[clean] || [];
+  if (cur.includes(uid)) {
+    const filtered = cur.filter((id) => id !== uid);
+    if (filtered.length) next[clean] = filtered;
+    else delete next[clean];
+  } else {
+    next[clean] = [...cur, uid];
+  }
+  return next;
+}
+
+export function isMessageSeen(message, peerLastReadAt, currentUserId) {
+  if (!message || !peerLastReadAt || !currentUserId) return false;
+  if (String(message.senderId) !== String(currentUserId)) return false;
+  if (message.status === 'sending' || message.status === 'failed') return false;
+  const readTs = Date.parse(peerLastReadAt);
+  const msgTs = Date.parse(message.createdAt || '');
+  return Number.isFinite(readTs) && Number.isFinite(msgTs) && readTs >= msgTs;
+}
+
 export function normalizeParticipant(raw = {}) {
+  const lastSeenAt = raw.last_seen_at || raw.lastSeenAt || null;
+  const rawStatus = raw.presence_status ?? raw.presenceStatus;
+  const visible = rawStatus !== undefined
+    ? getVisiblePresence({ presence_status: rawStatus, last_seen_at: lastSeenAt })
+    : (typeof raw.online === 'boolean' && raw.online ? 'online' : (isUserOnline(lastSeenAt, 'online') ? 'online' : 'offline'));
   return {
     id: String(raw.id || ''),
     username: String(raw.username || ''),
     displayName: String(raw.display_name || raw.displayName || raw.username || 'Producer'),
     avatarUrl: String(raw.avatar_url || raw.avatarUrl || ''),
-    online: typeof raw.online === 'boolean'
-      ? raw.online
-      : isUserOnline(raw.last_seen_at || raw.lastSeenAt, raw.presence_status),
-    lastSeenAt: raw.last_seen_at || raw.lastSeenAt || null
+    presenceStatus: visible,
+    online: visible === 'online' || visible === 'dnd',
+    lastSeenAt
   };
 }
 
@@ -279,16 +363,26 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
       const convIds = myParts.map((p) => p.conversation_id);
       const myReadMap = new Map(myParts.map((p) => [String(p.conversation_id), p.last_read_at || null]));
 
-      const [convRes, allPartsRes, msgsRes] = await Promise.all([
+      const [convRes, allPartsRes, rawMsgsRes] = await Promise.all([
         supabaseClient.from('conversations').select('id, created_at, updated_at').in('id', convIds),
-        supabaseClient.from('conversation_participants').select('conversation_id, user_id').in('conversation_id', convIds),
+        supabaseClient.from('conversation_participants').select('conversation_id, user_id, last_read_at').in('conversation_id', convIds),
         supabaseClient
           .from('messages')
-          .select('id, conversation_id, sender_id, body, created_at, deleted_at')
+          .select('id, conversation_id, sender_id, body, reactions, created_at, deleted_at')
           .in('conversation_id', convIds)
           .is('deleted_at', null)
           .order('created_at', { ascending: true })
       ]);
+
+      let msgsRes = rawMsgsRes;
+      if (msgsRes.error && /reactions/i.test(msgsRes.error.message || '')) {
+        msgsRes = await supabaseClient
+          .from('messages')
+          .select('id, conversation_id, sender_id, body, created_at, deleted_at')
+          .in('conversation_id', convIds)
+          .is('deleted_at', null)
+          .order('created_at', { ascending: true });
+      }
 
       if (convRes.error) {
         return sortConversations(local.conversations);
@@ -302,17 +396,30 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
 
       let profileMap = new Map();
       if (peerIds.length) {
-        const profRes = await supabaseClient
+        let profRes = await supabaseClient
           .from('profiles')
           .select('id, username, display_name, avatar_url, presence_status, last_seen_at')
           .in('id', peerIds);
+        if (profRes.error && /presence_status|last_seen_at/i.test(profRes.error.message || '')) {
+          profRes = await supabaseClient
+            .from('profiles')
+            .select('id, username, display_name, avatar_url')
+            .in('id', peerIds);
+        }
         profileMap = new Map((profRes.data || []).map((p) => [String(p.id), normalizeParticipant(p)]));
       }
 
       const peerByConv = new Map();
+      const peerReadByConv = new Map();
       for (const p of allPartsRes.data || []) {
-        if (String(p.user_id) !== String(userId) && !peerByConv.has(String(p.conversation_id))) {
-          peerByConv.set(String(p.conversation_id), profileMap.get(String(p.user_id)) || normalizeParticipant({ id: p.user_id }));
+        if (String(p.user_id) !== String(userId)) {
+          const cid = String(p.conversation_id);
+          if (!peerByConv.has(cid)) {
+            peerByConv.set(cid, profileMap.get(String(p.user_id)) || normalizeParticipant({ id: p.user_id }));
+          }
+          if (!peerReadByConv.has(cid) && p.last_read_at) {
+            peerReadByConv.set(cid, p.last_read_at);
+          }
         }
       }
 
@@ -321,11 +428,13 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         for (const m of msgsRes.data || []) {
           const cid = String(m.conversation_id);
           if (!msgsByConv.has(cid)) msgsByConv.set(cid, []);
+          const cachedMsg = (local.messagesByConv[cid] || []).find((cm) => String(cm.id) === String(m.id));
           msgsByConv.get(cid).push({
             id: String(m.id),
             conversationId: cid,
             senderId: String(m.sender_id),
             body: String(m.body || ''),
+            reactions: m.reactions !== undefined ? normalizeReactions(m.reactions) : normalizeReactions(cachedMsg?.reactions),
             createdAt: m.created_at,
             status: 'sent'
           });
@@ -348,12 +457,14 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         if (!msgsRes.error) msgsByConv.set(cid, list);
         const last = list[list.length - 1] || null;
         const lastReadAt = myReadMap.get(cid) || null;
+        const peerLastReadAt = peerReadByConv.get(cid) ?? cachedConv?.peerLastReadAt ?? null;
         remoteConvs.push({
           id: cid,
           peer: peer || normalizeParticipant({ id: 'unknown', displayName: 'Producer' }),
           lastMessage: last ? last.body : (cachedConv?.lastMessage || ''),
           updatedAt: last?.createdAt || c.updated_at || c.created_at,
           lastReadAt,
+          peerLastReadAt,
           unreadCount: computeUnreadForConversation(list, userId, lastReadAt),
           localOnly: false
         });
@@ -436,19 +547,34 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
     }
 
     try {
-      const { data, error } = await supabaseClient
+      let { data, error } = await supabaseClient
         .from('messages')
-        .select('id, conversation_id, sender_id, body, created_at, deleted_at')
+        .select('id, conversation_id, sender_id, body, reactions, created_at, deleted_at')
         .eq('conversation_id', conversationId)
         .is('deleted_at', null)
         .order('created_at', { ascending: true });
 
+      if (error && /reactions/i.test(error.message || '')) {
+        const fallback = await supabaseClient
+          .from('messages')
+          .select('id, conversation_id, sender_id, body, created_at, deleted_at')
+          .eq('conversation_id', conversationId)
+          .is('deleted_at', null)
+          .order('created_at', { ascending: true });
+        data = fallback.data;
+        error = fallback.error;
+      }
+
       if (error) return cached;
+      const cachedById = new Map(cached.map((cm) => [String(cm.id), cm]));
       const remote = (data || []).map((m) => ({
         id: String(m.id),
         conversationId: String(m.conversation_id),
         senderId: String(m.sender_id),
         body: String(m.body || ''),
+        reactions: m.reactions !== undefined
+          ? normalizeReactions(m.reactions)
+          : normalizeReactions(cachedById.get(String(m.id))?.reactions),
         createdAt: m.created_at,
         status: 'sent'
       }));
@@ -461,7 +587,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
     }
   }
 
-  async function markConversationRead(userId, conversationId, latestCreatedAt = null) {
+  async function markConversationRead(userId, conversationId, latestCreatedAt = null, { suppressRemote = false } = {}) {
     if (!userId || !conversationId) return;
     const local = readLocalStore(storage, userId);
     const msgs = local.messagesByConv[String(conversationId)] || [];
@@ -482,7 +608,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
       writeLocalStore(storage, userId, local);
     }
 
-    if (supabaseClient && !String(conversationId).startsWith('local-')) {
+    if (!suppressRemote && supabaseClient && !String(conversationId).startsWith('local-')) {
       try {
         await supabaseClient
           .from('conversation_participants')
@@ -493,6 +619,46 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         // Non-blocking read sync
       }
     }
+  }
+
+  async function toggleReaction(userId, conversationId, messageId, emoji) {
+    if (!userId || !conversationId || !messageId) return { failed: true, error: 'Invalid reaction target' };
+    const clean = String(emoji || '').trim();
+    if (!clean) return { failed: true, error: 'Invalid emoji' };
+
+    const cid = String(conversationId);
+    const mid = String(messageId);
+    const local = readLocalStore(storage, userId);
+    const list = local.messagesByConv[cid] || [];
+    const target = list.find((m) => String(m.id) === mid);
+    const nextReactions = toggleReactionMap(target?.reactions, clean, userId);
+    const updatedList = list.map((m) => (String(m.id) === mid ? { ...m, reactions: nextReactions } : m));
+    saveConversationsToLocal(userId, [], { [cid]: updatedList });
+
+    if (supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-') && !mid.startsWith('tmp-')) {
+      try {
+        const { data, error } = await supabaseClient.rpc('toggle_message_reaction', {
+          target_message_id: mid,
+          target_emoji: clean
+        });
+        if (!error && data && typeof data === 'object') {
+          const synced = normalizeReactions(data);
+          const fresh = readLocalStore(storage, userId);
+          const freshList = (fresh.messagesByConv[cid] || []).map((m) =>
+            String(m.id) === mid ? { ...m, reactions: synced } : m
+          );
+          saveConversationsToLocal(userId, [], { [cid]: freshList });
+          return { reactions: synced, failed: false };
+        }
+        if (error && !/PGRST202|could not find the function/i.test(error.message || error.code || '')) {
+          return { reactions: nextReactions, failed: true, error: error.message || 'Reaction failed' };
+        }
+      } catch (err) {
+        return { reactions: nextReactions, failed: true, error: err?.message || 'Reaction failed' };
+      }
+    }
+
+    return { reactions: nextReactions, failed: false };
   }
 
   async function sendMessage(userId, conversationId, rawBody, { existingId = null } = {}) {
@@ -527,6 +693,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
       conversationId: cid,
       senderId: String(userId),
       body: check.body,
+      reactions: {},
       createdAt: now,
       status: 'sent'
     };
@@ -573,6 +740,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
           conversationId: cid,
           senderId: String(data?.sender_id || userId),
           body: String(data?.body || check.body),
+          reactions: normalizeReactions(data?.reactions),
           createdAt: data?.created_at || now,
           status: 'sent'
         };
@@ -647,7 +815,21 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'conversation_participants', filter: `user_id=eq.${userId}` },
         (payload) => {
-          if (typeof onEvent === 'function') onEvent({ conversation_id: payload.new?.conversation_id });
+          if (typeof onEvent === 'function') onEvent({ type: 'participant', conversation_id: payload.new?.conversation_id });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'conversation_participants' },
+        (payload) => {
+          if (typeof onEvent === 'function') {
+            onEvent({
+              type: 'read',
+              conversation_id: payload.new?.conversation_id,
+              user_id: payload.new?.user_id,
+              last_read_at: payload.new?.last_read_at
+            });
+          }
         }
       )
       .subscribe();
@@ -667,6 +849,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
     loadMessages,
     markConversationRead,
     sendMessage,
+    toggleReaction,
     subscribe
   };
 }
