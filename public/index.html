@@ -578,7 +578,7 @@ body:not(.dark) .detail-actions .btn:not(.primary):hover{background:var(--soft);
 .producer-stats{flex-wrap:wrap;justify-content:center;row-gap:2px}
 
 /* ===== Player (Spotify-style) ===== */
-.app{padding-bottom:104px}
+body:has(#player.show) .app,body.has-player .app{padding-bottom:88px}
 .player{height:88px;grid-template-columns:minmax(0,1fr) minmax(300px,640px) minmax(0,1fr);align-items:center;column-gap:24px;padding:0 var(--gutter);background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -4px 24px rgba(0,0,0,.04);z-index:30}
 .player.show{display:grid}
 .player .now-playing{display:flex;align-items:center;gap:14px;min-width:0}
@@ -614,7 +614,7 @@ body.dark .player{background:#161616;border-color:#2a2a2a}
 body.dark .player .player-skip{background:#222;border-color:#333;color:#f5f5f5}
 body.dark .player .player-skip:hover{background:#2c2c2c;border-color:#444;color:#fff}
 @media(max-width:820px){.player{grid-template-columns:minmax(0,1fr) minmax(220px,1.4fr) auto;column-gap:14px}.player .volume{width:auto}.player .vol-range{display:none}}
-@media(max-width:620px){.app{padding-bottom:124px}
+@media(max-width:620px){body:has(#player.show) .app,body.has-player .app{padding-bottom:112px}
 .player{height:auto;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;row-gap:6px;padding:10px 16px 12px}
 .player .player-main{display:contents}
 .player .now-playing{grid-column:1;grid-row:1}
@@ -1025,20 +1025,20 @@ body.dark .detail-actions .disabled-download,body.dark .detail-actions .disabled
 @media(max-width:1100px){.nav{height:auto;min-height:68px;padding-top:10px;padding-bottom:10px;row-gap:8px}.nav .main-links{display:flex;grid-column:1/-1;grid-row:2;overflow-x:auto;scrollbar-width:none;margin:0 -12px}.nav .main-links::-webkit-scrollbar{display:none}}
 @media(max-width:900px){.nav>.main-links{grid-row:3}}
 #appMain{flex:1 0 auto;min-width:0}
-.site-footer{flex:0 0 auto;margin-top:0;border-top:1px solid var(--line);background:var(--bg)}
-.site-footer-in{width:100%;max-width:1440px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:20px max(var(--gutter),24px);flex-wrap:wrap}
-.site-footer-brand{font-family:var(--display);font-weight:800;font-size:13px;letter-spacing:.01em;display:inline-flex;align-items:center;gap:3px;color:var(--ink)}
-.site-footer-brand i{display:inline-block;width:6px;height:6px;border-radius:2px;background:var(--orange);margin:1px 0 0 1px}
+.site-footer{flex:0 0 auto;margin-top:56px;border-top:1px solid var(--line);background:var(--bg)}
+.site-footer-in{width:100%;max-width:var(--maxw);margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:20px var(--gutter);flex-wrap:wrap}
+.site-footer-brand{font-family:var(--display);font-weight:800;font-size:13px;line-height:1.2;letter-spacing:.01em;display:inline-flex;align-items:center;gap:3px;color:var(--ink);white-space:nowrap}
+.site-footer-brand i{display:inline-block;width:6px;height:6px;border-radius:2px;background:var(--orange);margin:1px 0 0 1px;flex:0 0 auto}
 .site-footer-brand span{font-family:var(--sans);font-weight:400;font-size:12.5px;letter-spacing:0;color:var(--muted);margin-left:8px}
 .visitor-metrics{display:inline-flex;align-items:center;gap:8px;flex:0 0 auto;white-space:nowrap}
-.visitor-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.visitor-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-size:12px;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
 .visitor-pill strong{color:var(--ink);font-weight:600}
 .visitor-pill .online-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.16);flex:0 0 auto}
-body.dark .site-footer{border-color:#262626}
+body.dark .site-footer{border-color:#262626;background:#111}
 body.dark .site-footer-brand{color:#f5f5f3}
 body.dark .visitor-pill{background:#181818;border-color:#2c2c2c;color:#a1a1a1}
 body.dark .visitor-pill strong{color:#f5f5f3}
-@media(max-width:620px){.site-footer-in{gap:12px;padding-top:16px;padding-bottom:16px}.site-footer-brand{width:100%}.visitor-metrics{width:100%;justify-content:flex-start}}
+@media(max-width:620px){.site-footer{margin-top:40px}.site-footer-in{gap:12px;padding-top:16px;padding-bottom:16px}.site-footer-brand{width:100%}.visitor-metrics{width:100%;justify-content:flex-start}}
 </style>
 </head>
 <body>
@@ -2859,7 +2859,7 @@ async function producer(name=''){if(!supabaseClient||!name){shell('<div class="w
 function syncPlayButtons(){document.querySelectorAll('.card .play').forEach(b=>b.classList.toggle('active',!!(playing&&activeKit&&String(b.dataset.play)===String(activeKit.id))));let redraw=false;document.querySelectorAll('.mini-play').forEach(b=>{const on=!!(playing&&activeKit&&String(b.dataset.play)===String(activeKit.id)&&b.dataset.demoPath===currentPath);if((b.dataset.state==='on')!==on||!b.dataset.state){b.dataset.state=on?'on':'off';b.innerHTML='<i data-lucide="'+(on?'pause':'play')+'"></i>';b.setAttribute('aria-label',on?'Pause':'Play');redraw=true}b.closest('.demo-row')?.classList.toggle('active',on)});if(redraw)lucide.createIcons()}
 function setPlayState(on){playing=on;const t=document.getElementById('playerToggle');t.innerHTML=`<i data-lucide="${on?'pause':'play'}"></i>`;t.setAttribute('aria-label',on?'Pause':'Play');icon()}
 function setSeek(pct){const el=document.getElementById('seek');el.value=pct;el.style.setProperty('--pct',pct+'%')}
-async function loadTrack(k,path){activeKit=k;currentPath=path;document.getElementById('player').classList.add('show');document.getElementById('nowArt').src=k.cover||'';document.getElementById('nowTitle').textContent=k.title;document.getElementById('nowProducer').textContent='by '+k.producer;document.getElementById('elapsed').textContent='0:00';document.getElementById('duration').textContent='0:00';setSeek(0);const signed=await supabaseClient.storage.from('demos').createSignedUrl(path,300);if(signed.error||!signed.data?.signedUrl){setPlayState(false);showToast(signed.error?.message||'Audio preview is unavailable');return}audio.src=signed.data.signedUrl;try{await audio.play()}catch(e){setPlayState(false);showToast('Preview could not be played')}}
+async function loadTrack(k,path){activeKit=k;currentPath=path;document.getElementById('player').classList.add('show');document.body.classList.add('has-player');document.getElementById('nowArt').src=k.cover||'';document.getElementById('nowTitle').textContent=k.title;document.getElementById('nowProducer').textContent='by '+k.producer;document.getElementById('elapsed').textContent='0:00';document.getElementById('duration').textContent='0:00';setSeek(0);const signed=await supabaseClient.storage.from('demos').createSignedUrl(path,300);if(signed.error||!signed.data?.signedUrl){setPlayState(false);showToast(signed.error?.message||'Audio preview is unavailable');return}audio.src=signed.data.signedUrl;try{await audio.play()}catch(e){setPlayState(false);showToast('Preview could not be played')}}
 async function play(id,demoPath){const k=catalogKits.find(x=>String(x.id)===String(id));if(!k){showToast('This preview is not available');return}const tracks=(k.demoTracks||[]).slice().sort((a,b)=>(a.sort_order||0)-(b.sort_order||0));const path=demoPath||tracks[0]?.audio_path||k.demoPath;if(!path||!supabaseClient){showToast('No audio preview has been uploaded for this kit');return}if(audio.src&&currentPath===path&&activeKit&&String(activeKit.id)===String(k.id)){if(audio.paused)audio.play().catch(()=>{});else audio.pause();return}queue=tracks;queueIndex=Math.max(0,tracks.findIndex(t=>t.audio_path===path));await loadTrack(k,path)}
 function stepTrack(dir){if(!activeKit)return;if(dir<0&&audio.currentTime>3){audio.currentTime=0;return}const next=queueIndex+dir;if(next>=0&&next<queue.length){queueIndex=next;loadTrack(activeKit,queue[next].audio_path)}else if(dir<0){audio.currentTime=0}else{audio.pause();audio.currentTime=0;setSeek(0)}}
 document.addEventListener('click',e=>{const profileRoute=e.target.closest('#profileDropdown [data-route]');if(profileRoute){e.preventDefault();e.stopPropagation();document.getElementById('profileDropdown').hidden=true;location.hash='/'+profileRoute.dataset.route;return}const playBtn=e.target.closest('[data-play]');if(playBtn){e.preventDefault();play(playBtn.dataset.play,playBtn.dataset.demoPath);return}const route=e.target.closest('[data-route]');if(route){const targetHash='/'+route.dataset.route;if(location.hash===targetHash||location.hash==='#'+targetHash){render()}else{location.hash=targetHash}return}if(e.target.closest('[data-edit-kit]')){editKit(e.target.closest('[data-edit-kit]').dataset.editKit);return}if(e.target.closest('[data-delete-kit]')){deleteKit(e.target.closest('[data-delete-kit]').dataset.deleteKit);return}if(e.target.closest('[data-toggle-kit]')){toggleKit(e.target.closest('[data-toggle-kit]').dataset.toggleKit,e.target.closest('[data-toggle-kit]').dataset.visibility);return}if(e.target.closest('[data-download]')){downloadKit(e.target.closest('[data-download]').dataset.download);return}if(e.target.closest('[data-share]')){navigator.clipboard?.writeText(PRODUCTION_ORIGIN+location.hash);showToast('Production link copied to clipboard');return}if(e.target.closest('[data-like-kit]')){toggleKitLike(e.target.closest('[data-like-kit]').dataset.likeKit,e.target.closest('[data-like-kit]'));return}if(e.target.closest('[data-follow]')){toggleFollow(e.target.closest('[data-follow]').dataset.follow,e.target.closest('[data-follow]'));return}if(e.target.closest('[data-save-profile]')){saveProfile();return}if(e.target.closest('[data-submit]')){publishKit();return}const sort=document.getElementById('producerSort');if(sort&&e.target===sort){const grid=document.querySelector('.producer-grid');[...grid.children].sort((a,b)=>(Number(b.dataset[sort.value])||0)-(Number(a.dataset[sort.value])||0)).forEach(row=>grid.appendChild(row));return}const filter=e.target.closest('[data-filter]');if(filter){document.querySelectorAll('.filters .pill').forEach(x=>x.classList.remove('active'));filter.classList.add('active');activeKitFilter=filter.dataset.filter;renderKitGrid()}});
