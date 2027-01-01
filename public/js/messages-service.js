@@ -631,7 +631,17 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
     const local = readLocalStore(storage, userId);
     const list = local.messagesByConv[cid] || [];
     const target = list.find((m) => String(m.id) === mid);
-    const nextReactions = toggleReactionMap(target?.reactions, clean, userId);
+    let nextReactions = toggleReactionMap(target?.reactions, clean, userId);
+    if (!target && supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-') && !mid.startsWith('tmp-')) {
+      try {
+        const remote = await supabaseClient.from('messages').select('id,reactions').eq('id', mid).maybeSingle();
+        if (remote.data) {
+          nextReactions = toggleReactionMap(remote.data.reactions, clean, userId);
+        }
+      } catch {
+        // Keep optimistic reaction map when remote lookup fails
+      }
+    }
     const updatedList = list.map((m) => (String(m.id) === mid ? { ...m, reactions: nextReactions } : m));
     saveConversationsToLocal(userId, [], { [cid]: updatedList });
 
