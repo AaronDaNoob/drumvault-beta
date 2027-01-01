@@ -31,7 +31,7 @@ begin
   values (
     new.id,
     left(base_username, 30),
-    coalesce(new.raw_user_meta_data->>'full_name', new.email, 'Producer'),
+    coalesce(nullif(trim(new.raw_user_meta_data->>'full_name'), ''), split_part(coalesce(new.email, 'Producer'), '@', 1), 'Producer'),
     new.raw_user_meta_data->>'avatar_url'
   )
   on conflict (id) do nothing;
@@ -42,7 +42,7 @@ exception when unique_violation then
   values (
     new.id,
     'producer_' || substr(replace(new.id::text, '-', ''), 1, 8),
-    coalesce(new.email, 'Producer'),
+    coalesce(nullif(trim(new.raw_user_meta_data->>'full_name'), ''), split_part(coalesce(new.email, 'Producer'), '@', 1), 'Producer'),
     new.raw_user_meta_data->>'avatar_url'
   )
   on conflict (id) do nothing;
