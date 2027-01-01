@@ -601,6 +601,26 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
     }
   }
 
+  async function deleteMessage(userId, conversationId, messageId) {
+    if (!userId || !conversationId || !messageId) return { failed: true, error: 'Invalid message' };
+    const cid = String(conversationId), mid = String(messageId);
+    const local = readLocalStore(storage, userId);
+    const list = local.messagesByConv[cid] || [];
+    const target = list.find((m) => String(m.id) === mid);
+    if (!target || String(target.senderId) !== String(userId)) return { failed: true, error: 'You can only delete your own messages.' };
+    const deleted = { ...target, body: '', attachment: null, deleted: true, status: 'sent' };
+    saveConversationsToLocal(userId, [], { [cid]: list.map((m) => String(m.id) === mid ? deleted : m) });
+    if (supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-') && !mid.startsWith('tmp-')) {
+      try {
+        const { error } = await supabaseClient.from('messages').update({ deleted_at: new Date().toISOString(), body: '' }).eq('id', mid).eq('sender_id', userId);
+        if (error) return { failed: false, localOnly: true, error: error.message };
+      } catch (err) {
+        return { failed: false, localOnly: true, error: err?.message || 'Saved locally' };
+      }
+    }
+    return { failed: false };
+  }
+
   async function markConversationRead(userId, conversationId, latestCreatedAt = null, { suppressRemote = false } = {}) {
     if (!userId || !conversationId) return;
     const local = readLocalStore(storage, userId);
@@ -903,6 +923,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
     openConversation,
     loadMessages,
     markConversationRead,
+    deleteMessage,
     sendMessage,
     toggleReaction,
     subscribe
