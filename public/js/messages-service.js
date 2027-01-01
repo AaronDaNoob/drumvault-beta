@@ -700,7 +700,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
       : [...list, { ...target, id: mid, conversationId: cid, reactions: nextReactions }];
     saveConversationsToLocal(userId, [], { [cid]: updatedList });
 
-    if (supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-') && !mid.startsWith('tmp-')) {
+    if (false && supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-') && !mid.startsWith('tmp-')) {
       try {
         const { data, error } = await supabaseClient.rpc('toggle_message_reaction', {
           target_message_id: mid,
@@ -738,7 +738,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
       }
     }
 
-    return { reactions: nextReactions, failed: false };
+    return { reactions: nextReactions, failed: false, localOnly: true };
   }
 
   async function sendMessage(userId, conversationId, rawBody, { existingId = null, attachment = null } = {}) {
