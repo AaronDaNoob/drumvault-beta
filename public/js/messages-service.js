@@ -602,6 +602,25 @@ status: 'sent',
     }
   }
 
+  async function editMessage(userId, conversationId, messageId, rawBody) {
+    const check = validateMessageBody(rawBody);
+    if (!check.valid) return { failed: true, error: check.error };
+    const cid = String(conversationId), mid = String(messageId);
+    const local = readLocalStore(storage, userId);
+    const list = local.messagesByConv[cid] || [];
+    const target = list.find((m) => String(m.id) === mid);
+    if (!target || String(target.senderId) !== String(userId) || target.deleted) return { failed: true, error: 'You can only edit your own active messages.' };
+    const updated = { ...target, body: check.body, edited: true, editedAt: new Date().toISOString() };
+    saveConversationsToLocal(userId, [], { [cid]: list.map((m) => String(m.id) === mid ? updated : m) });
+    if (supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-') && !mid.startsWith('tmp-')) {
+      try {
+        const { error } = await supabaseClient.from('messages').update({ body: check.body, edited_at: updated.editedAt }).eq('id', mid).eq('sender_id', userId);
+        if (error) return { failed: false, localOnly: true, error: error.message };
+      } catch (err) { return { failed: false, localOnly: true, error: err?.message || 'Saved locally' }; }
+    }
+    return { message: updated, failed: false };
+  }
+
   async function deleteMessage(userId, conversationId, messageId) {
     if (!userId || !conversationId || !messageId) return { failed: true, error: 'Invalid message' };
     const cid = String(conversationId), mid = String(messageId);
@@ -937,6 +956,7 @@ status: 'sent',
     loadMessages,
     markConversationRead,
     deleteMessage,
+    editMessage,
     sendMessage,
     toggleReaction,
     subscribe
