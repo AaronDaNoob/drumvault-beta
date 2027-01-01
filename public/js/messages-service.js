@@ -650,11 +650,14 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
           saveConversationsToLocal(userId, [], { [cid]: freshList });
           return { reactions: synced, failed: false };
         }
-        if (error && !/PGRST202|could not find the function/i.test(error.message || error.code || '')) {
-          return { reactions: nextReactions, failed: true, error: error.message || 'Reaction failed' };
+        if (error && /PGRST202|could not find the function/i.test(error.message || error.code || '')) {
+          return { reactions: nextReactions, failed: false, localOnly: true };
+        }
+        if (error) {
+          return { reactions: nextReactions, failed: false, localOnly: true, error: error.message || 'Reaction saved locally' };
         }
       } catch (err) {
-        return { reactions: nextReactions, failed: true, error: err?.message || 'Reaction failed' };
+        return { reactions: nextReactions, failed: false, localOnly: true, error: err?.message || 'Reaction saved locally' };
       }
     }
 
