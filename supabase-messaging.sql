@@ -24,13 +24,21 @@ create table if not exists public.messages (
   id uuid primary key default gen_random_uuid(),
   conversation_id uuid not null references public.conversations(id) on delete cascade,
   sender_id uuid not null references public.profiles(id) on delete cascade,
-  body text not null check (char_length(trim(body)) > 0 and char_length(body) <= 2000),
+  body text not null default '' check (char_length(body) <= 2000),
+  attachment_type text check (attachment_type in ('image','audio')),
+  attachment_url text,
+  attachment_name text,
+  attachment_size bigint,
   reactions jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   edited_at timestamptz,
   deleted_at timestamptz
 );
 alter table public.messages add column if not exists reactions jsonb not null default '{}'::jsonb;
+alter table public.messages add column if not exists attachment_type text;
+alter table public.messages add column if not exists attachment_url text;
+alter table public.messages add column if not exists attachment_name text;
+alter table public.messages add column if not exists attachment_size bigint;
 
 create table if not exists public.conversation_mutes (
   conversation_id uuid not null references public.conversations(id) on delete cascade,
@@ -52,6 +60,21 @@ alter table public.profiles add column if not exists last_seen_at timestamptz;
 
 create index if not exists idx_conv_participants_user on public.conversation_participants (user_id, conversation_id);
 create index if not exists idx_messages_conv_created on public.messages (conversation_id, created_at);
+
+insert into storage.buckets (id, name, public)
+values ('message-media', 'message-media', false)
+on conflict (id) do update set public = false;
+
+create policy "message media owner upload" on storage.objects for insert to authenticated
+with check (bucket_id = 'message-media' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "message media participants read" on storage.objects for select to authenticated
+using (bucket_id = 'message-media' and exists (
+  select 1 from public.messages m
+  where m.attachment_url = storage.objects.name
+    and public.is_conversation_participant(m.conversation_id, auth.uid())
+));
+create policy "message media owner delete" on storage.objects for delete to authenticated
+using (bucket_id = 'message-media' and (storage.foldername(name))[1] = auth.uid()::text);
 
 create or replace function public.is_conversation_participant(target_conversation_id uuid, target_user_id uuid default auth.uid())
 returns boolean

@@ -31,6 +31,20 @@
  */
 
 export const MAX_MESSAGE_LENGTH = 2000;
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+export const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
+export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+export const ALLOWED_AUDIO_TYPES = ['audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/mp4', 'audio/webm'];
+export function validateAttachment(file) {
+  if (!file) return { valid: false, error: 'Choose an image or audio file.' };
+  const type = String(file.type || '').toLowerCase();
+  const isImage = ALLOWED_IMAGE_TYPES.includes(type);
+  const isAudio = ALLOWED_AUDIO_TYPES.includes(type);
+  if (!isImage && !isAudio) return { valid: false, error: 'Only JPG, PNG, WebP, GIF, MP3, WAV, OGG, M4A, or WebM files are allowed.' };
+  const max = isImage ? MAX_IMAGE_BYTES : MAX_AUDIO_BYTES;
+  if (Number(file.size || 0) > max) return { valid: false, error: `${isImage ? 'Images' : 'Audio'} must be under ${isImage ? '8 MB' : '15 MB'}.` };
+  return { valid: true, type: isImage ? 'image' : 'audio', error: null };
+}
 export const PRESENCE_STATUSES = ['online', 'dnd', 'invisible', 'offline'];
 export const QUICK_REACTIONS = ['❤️', '🔥', '😂', '👍', '😮'];
 export const EXTRA_REACTIONS = ['🙏', '💯', '👏', '🥁', '🎹', '🎧', '💀', '👀', '🚀', '✨'];
@@ -674,10 +688,16 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
     return { reactions: nextReactions, failed: false };
   }
 
-  async function sendMessage(userId, conversationId, rawBody, { existingId = null } = {}) {
+  async function sendMessage(userId, conversationId, rawBody, { existingId = null, attachment = null } = {}) {
     if (!userId) throw new Error('Sign in required to send messages.');
     const check = validateMessageBody(rawBody);
-    if (!check.valid) throw new Error(check.error);
+    if (!check.valid && !attachment) throw new Error(check.error);
+    let attachmentMeta = null;
+    if (attachment) {
+      const attachmentCheck = validateAttachment(attachment.file || attachment);
+      if (!attachmentCheck.valid) throw new Error(attachmentCheck.error);
+      attachmentMeta = { type: attachmentCheck.type, url: attachment.url || '', name: attachment.name || attachment.file?.name || '', size: Number(attachment.size || attachment.file?.size || 0) };
+    }
 
     let cid = String(conversationId);
     const now = new Date().toISOString();
@@ -705,7 +725,8 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
       id: tempId,
       conversationId: cid,
       senderId: String(userId),
-      body: check.body,
+      body: check.body || '',
+      attachment: attachmentMeta,
       reactions: {},
       createdAt: now,
       status: 'sent'
@@ -717,7 +738,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         const msgId = makeUuid();
         let { data, error } = await supabaseClient
           .from('messages')
-          .insert({ id: msgId, conversation_id: cid, sender_id: userId, body: check.body })
+          .insert({ id: msgId, conversation_id: cid, sender_id: userId, body: check.body || '', attachment_type: attachmentMeta?.type || null, attachment_url: attachmentMeta?.url || null, attachment_name: attachmentMeta?.name || null, attachment_size: attachmentMeta?.size || null })
           .select('id, conversation_id, sender_id, body, created_at')
           .single();
 
@@ -727,7 +748,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
             .insert({ conversation_id: cid, user_id: userId, last_read_at: now });
           const retryRes = await supabaseClient
             .from('messages')
-            .insert({ id: msgId, conversation_id: cid, sender_id: userId, body: check.body })
+            .insert({ id: msgId, conversation_id: cid, sender_id: userId, body: check.body || '', attachment_type: attachmentMeta?.type || null, attachment_url: attachmentMeta?.url || null, attachment_name: attachmentMeta?.name || null, attachment_size: attachmentMeta?.size || null })
             .select('id, conversation_id, sender_id, body, created_at')
             .single();
           data = retryRes.data;
@@ -737,7 +758,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         if (error) {
           const minRes = await supabaseClient
             .from('messages')
-            .insert({ id: msgId, conversation_id: cid, sender_id: userId, body: check.body });
+            .insert({ id: msgId, conversation_id: cid, sender_id: userId, body: check.body || '', attachment_type: attachmentMeta?.type || null, attachment_url: attachmentMeta?.url || null, attachment_name: attachmentMeta?.name || null, attachment_size: attachmentMeta?.size || null });
           if (minRes.error) throw error;
           data = {
             id: msgId,
