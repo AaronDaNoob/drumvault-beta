@@ -713,13 +713,24 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
             String(m.id) === mid ? { ...m, reactions: synced } : m
           );
           saveConversationsToLocal(userId, [], { [cid]: freshList });
-          return { reactions: synced, failed: false };
-        }
-        if (error && /PGRST202|could not find the function/i.test(error.message || error.code || '')) {
-          return { reactions: nextReactions, failed: false, localOnly: true };
+          return { reactions: Object.keys(synced).length ? synced : nextReactions, failed: false };
         }
         if (error) {
-          // Reactions remain visible locally, but do not report this as a broken DM screen.
+          const direct = await supabaseClient
+            .from('messages')
+            .update({ reactions: nextReactions })
+            .eq('id', mid)
+            .select('reactions')
+            .maybeSingle();
+          if (!direct.error && direct.data) {
+            const synced = normalizeReactions(direct.data.reactions);
+            const fresh = readLocalStore(storage, userId);
+            const freshList = (fresh.messagesByConv[cid] || []).map((m) =>
+              String(m.id) === mid ? { ...m, reactions: synced } : m
+            );
+            saveConversationsToLocal(userId, [], { [cid]: freshList });
+            return { reactions: Object.keys(synced).length ? synced : nextReactions, failed: false };
+          }
           return { reactions: nextReactions, failed: false, localOnly: true };
         }
       } catch (err) {
