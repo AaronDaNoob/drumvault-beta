@@ -299,3 +299,88 @@ test('listConversations skips orphaned remote conversations and openConversation
   assert.strictEqual(afterUpgrade.length, 1);
   assert.strictEqual(afterUpgrade[0].id, upgraded.id);
 });
+
+test('sendMessage upgrades an existing localOnly conversation when Supabase becomes ready', async () => {
+  const storage = createMemoryStorage();
+  const db = {
+    conversations: [],
+    participants: [],
+    messages: [],
+    profiles: [{ id: 'peer-2', username: 'eviltwan', display_name: 'Evil Twan', avatar_url: '' }]
+  };
+  let sqlInstalled = false;
+
+  const supabaseClient = {
+    async rpc(name, args) {
+      if (!sqlInstalled) return { data: null, error: { code: 'PGRST202', message: 'RPC missing' } };
+      if (name === 'get_or_create_direct_conversation') {
+        const cid = 'remote-conv-1';
+        db.conversations.push({ id: cid, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+        db.participants.push(
+          { conversation_id: cid, user_id: 'user-1', last_read_at: new Date().toISOString() },
+          { conversation_id: cid, user_id: args.peer_id, last_read_at: null }
+        );
+        return { data: cid, error: null };
+      }
+      return { data: null, error: null };
+    },
+    from(table) {
+      const filters = {};
+      const builder = {
+        _op: 'select',
+        _payload: null,
+        select() { return this; },
+        insert(payload) { this._op = 'insert'; this._payload = payload; return this; },
+        update() { this._op = 'update'; return this; },
+        eq(col, val) { filters[col] = val; return this; },
+        in(col, vals) { filters[col + '_in'] = vals; return this; },
+        is() { return this; },
+        order() { return this; },
+        async single() {
+          const res = await builder._exec();
+          if (res.error) return { data: null, error: res.error };
+          return { data: Array.isArray(res.data) ? res.data[0] : res.data, error: null };
+        },
+        then(onFulfilled, onRejected) {
+          return builder._exec().then(onFulfilled, onRejected);
+        },
+        async _exec() {
+          if (!sqlInstalled) return { data: null, error: { code: 'PGRST205', message: 'Table missing' } };
+          if (this._op === 'insert' && table === 'messages') {
+            const row = { created_at: new Date().toISOString(), deleted_at: null, ...this._payload };
+            db.messages.push(row);
+            return { data: [row], error: null };
+          }
+          if (this._op === 'update') return { data: null, error: null };
+          if (table === 'conversation_participants') {
+            let rows = db.participants;
+            if (filters.user_id) rows = rows.filter((r) => r.user_id === filters.user_id);
+            if (filters.conversation_id_in) rows = rows.filter((r) => filters.conversation_id_in.includes(r.conversation_id));
+            return { data: rows, error: null };
+          }
+          if (table === 'conversations') return { data: db.conversations, error: null };
+          if (table === 'messages') return { data: db.messages.filter((m) => m.conversation_id === filters.conversation_id || filters.conversation_id_in?.includes(m.conversation_id)), error: null };
+          if (table === 'profiles') return { data: db.profiles, error: null };
+          return { data: [], error: null };
+        }
+      };
+      return builder;
+    }
+  };
+
+  const service = createMessagesService({ supabaseClient, storage });
+  const localConv = await service.openConversation('user-1', { id: 'peer-2', username: 'eviltwan', display_name: 'Evil Twan' });
+  assert.strictEqual(localConv.localOnly, true);
+
+  sqlInstalled = true;
+  const sent = await service.sendMessage('user-1', localConv.id, 'Now synced to cloud!');
+  assert.strictEqual(sent.failed, false);
+  assert.strictEqual(sent.upgradedConversationId, 'remote-conv-1');
+  assert.strictEqual(db.messages.length, 1);
+  assert.strictEqual(db.messages[0].body, 'Now synced to cloud!');
+
+  const list = await service.listConversations('user-1');
+  assert.strictEqual(list.length, 1);
+  assert.strictEqual(list[0].id, 'remote-conv-1');
+  assert.strictEqual(list[0].localOnly, false);
+});

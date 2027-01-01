@@ -133,6 +133,16 @@ begin
     raise exception 'Producer profile not found';
   end if;
 
+  if not exists (select 1 from public.profiles where id = me) then
+    insert into public.profiles (id, username, display_name)
+    values (
+      me,
+      'producer_' || substr(replace(me::text, '-', ''), 1, 10),
+      'Producer'
+    )
+    on conflict (id) do nothing;
+  end if;
+
   select cp1.conversation_id into existing_id
   from public.conversation_participants cp1
   join public.conversation_participants cp2
