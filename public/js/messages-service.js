@@ -644,7 +644,25 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
     const mid = String(messageId);
     const local = readLocalStore(storage, userId);
     const list = local.messagesByConv[cid] || [];
-    const target = list.find((m) => String(m.id) === mid);
+    let target = list.find((m) => String(m.id) === mid);
+    if (!target && supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-') && !mid.startsWith('tmp-')) {
+      try {
+        const remote = await supabaseClient.from('messages').select('id,conversation_id,sender_id,body,reactions,created_at').eq('id', mid).maybeSingle();
+        if (remote.data) {
+          target = {
+            id: String(remote.data.id),
+            conversationId: String(remote.data.conversation_id || cid),
+            senderId: String(remote.data.sender_id || ''),
+            body: String(remote.data.body || ''),
+            reactions: normalizeReactions(remote.data.reactions),
+            createdAt: remote.data.created_at,
+            status: 'sent'
+          };
+        }
+      } catch {
+        // Keep the optimistic reaction local when the remote lookup fails
+      }
+    }
     let nextReactions = toggleReactionMap(target?.reactions, clean, userId);
     if (!target && supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-') && !mid.startsWith('tmp-')) {
       try {
@@ -656,7 +674,10 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         // Keep optimistic reaction map when remote lookup fails
       }
     }
-    const updatedList = list.map((m) => (String(m.id) === mid ? { ...m, reactions: nextReactions } : m));
+    const hasTarget = list.some((m) => String(m.id) === mid);
+    const updatedList = hasTarget
+      ? list.map((m) => (String(m.id) === mid ? { ...m, reactions: nextReactions } : m))
+      : [...list, { ...target, id: mid, conversationId: cid, reactions: nextReactions }];
     saveConversationsToLocal(userId, [], { [cid]: updatedList });
 
     if (supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-') && !mid.startsWith('tmp-')) {
