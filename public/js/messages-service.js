@@ -212,7 +212,7 @@ export function computeUnreadForConversation(messages = [], currentUserId, lastR
   const readTs = lastReadAt ? new Date(lastReadAt).getTime() : 0;
   let unread = 0;
   for (const m of messages) {
-    if (String(m.senderId) === String(currentUserId)) continue;
+    if (m.deleted || String(m.senderId) === String(currentUserId)) continue;
     const msgTs = new Date(m.createdAt).getTime() || 0;
     if (!readTs || msgTs > readTs) unread += 1;
   }
@@ -230,6 +230,23 @@ export function formatDmTime(iso, nowMs = Date.now()) {
   if (diff < 86_400_000) return `${Math.floor(diff / 3600_000)}h`;
   if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)}d`;
   return d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
+}
+
+function mapRow(m, cached) {
+  const deleted = !!m.deleted_at;
+  return {
+    id: String(m.id),
+    conversationId: String(m.conversation_id),
+    senderId: String(m.sender_id),
+    body: deleted ? '' : String(m.body || ''),
+    // The server is authoritative, so an empty map means every reaction was removed
+    reactions: normalizeReactions(m.reactions !== undefined ? m.reactions : cached?.reactions),
+    createdAt: m.created_at,
+    edited: !!m.edited_at,
+    editedAt: m.edited_at || null,
+    deleted,
+    status: 'sent'
+  };
 }
 
 function makeUuid() {
@@ -382,20 +399,18 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         supabaseClient.from('conversation_participants').select('conversation_id, user_id, last_read_at').in('conversation_id', convIds),
         supabaseClient
           .from('messages')
-          .select('id, conversation_id, sender_id, body, reactions, created_at, deleted_at')
+          .select('id, conversation_id, sender_id, body, reactions, created_at, edited_at, deleted_at')
           .in('conversation_id', convIds)
-          .neq('deleted_at', 'hidden')
-          .order('created_at', { ascending: true })
+          .order('created_at', { ascending: false })
       ]);
 
       let msgsRes = rawMsgsRes;
-      if (msgsRes.error && /reactions/i.test(msgsRes.error.message || '')) {
+      if (msgsRes.error && /reactions|edited_at/i.test(msgsRes.error.message || '')) {
         msgsRes = await supabaseClient
           .from('messages')
           .select('id, conversation_id, sender_id, body, created_at, deleted_at')
           .in('conversation_id', convIds)
-          .neq('deleted_at', 'hidden')
-          .order('created_at', { ascending: true });
+          .order('created_at', { ascending: false });
       }
 
       if (convRes.error) {
@@ -443,15 +458,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
           const cid = String(m.conversation_id);
           if (!msgsByConv.has(cid)) msgsByConv.set(cid, []);
           const cachedMsg = (local.messagesByConv[cid] || []).find((cm) => String(cm.id) === String(m.id));
-          msgsByConv.get(cid).push({
-            id: String(m.id),
-            conversationId: cid,
-            senderId: String(m.sender_id),
-            body: String(m.body || ''),
-            reactions: m.reactions !== undefined ? normalizeReactions(m.reactions) : normalizeReactions(cachedMsg?.reactions),
-            createdAt: m.created_at,
-            status: 'sent'
-          });
+          msgsByConv.get(cid).push(mapRow(m, cachedMsg));
         }
       }
 
@@ -475,7 +482,7 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
         remoteConvs.push({
           id: cid,
           peer: peer || normalizeParticipant({ id: 'unknown', displayName: 'Producer' }),
-          lastMessage: last ? last.body : (cachedConv?.lastMessage || ''),
+          lastMessage: last ? (last.deleted ? 'Message deleted' : last.body) : (cachedConv?.lastMessage || ''),
           updatedAt: last?.createdAt || c.updated_at || c.created_at,
           lastReadAt,
           peerLastReadAt,
@@ -563,36 +570,23 @@ export function createMessagesService({ supabaseClient = null, storage = null } 
     try {
       let { data, error } = await supabaseClient
         .from('messages')
-        .select('id, conversation_id, sender_id, body, reactions, created_at, deleted_at')
+        .select('id, conversation_id, sender_id, body, reactions, created_at, edited_at, deleted_at')
         .eq('conversation_id', conversationId)
-        .neq('deleted_at', 'hidden')
-        .order('created_at', { ascending: true });
+        .order('created_at', { ascending: false });
 
-      if (error && /reactions/i.test(error.message || '')) {
+      if (error && /reactions|edited_at/i.test(error.message || '')) {
         const fallback = await supabaseClient
           .from('messages')
           .select('id, conversation_id, sender_id, body, created_at, deleted_at')
           .eq('conversation_id', conversationId)
-          .neq('deleted_at', 'hidden')
-          .order('created_at', { ascending: true });
+          .order('created_at', { ascending: false });
         data = fallback.data;
         error = fallback.error;
       }
 
       if (error) return cached;
       const cachedById = new Map(cached.map((cm) => [String(cm.id), cm]));
-      const remote = (data || []).map((m) => ({
-        id: String(m.id),
-        conversationId: String(m.conversation_id),
-        senderId: String(m.sender_id),
-        body: String(m.body || ''),
-        reactions: Object.keys(normalizeReactions(m.reactions)).length
-          ? normalizeReactions(m.reactions)
-          : normalizeReactions(cachedById.get(String(m.id))?.reactions),
-        createdAt: m.created_at,
-status: 'sent',
-            deleted: !!m.deleted_at
-          }));
+      const remote = (data || []).map((m) => mapRow(m, cachedById.get(String(m.id))));
       const failedLocal = cached.filter((m) => m.status === 'failed');
       const merged = mergeMessageList(remote, failedLocal);
       saveConversationsToLocal(userId, [], { [conversationId]: merged });
@@ -611,13 +605,13 @@ status: 'sent',
     const target = list.find((m) => String(m.id) === mid);
     if (!target || String(target.senderId) !== String(userId) || target.deleted) return { failed: true, error: 'You can only edit your own active messages.' };
     const updated = { ...target, body: check.body, edited: true, editedAt: new Date().toISOString() };
-    saveConversationsToLocal(userId, [], { [cid]: list.map((m) => String(m.id) === mid ? updated : m) });
-    if (supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-') && !mid.startsWith('tmp-')) {
+    if (supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-')) {
       try {
         const { error } = await supabaseClient.from('messages').update({ body: check.body, edited_at: updated.editedAt }).eq('id', mid).eq('sender_id', userId);
-        if (error) return { failed: false, localOnly: true, error: error.message };
-      } catch (err) { return { failed: false, localOnly: true, error: err?.message || 'Saved locally' }; }
+        if (error) return { failed: true, error: error.message };
+      } catch (err) { return { failed: true, error: err?.message || 'Edit failed' }; }
     }
+    saveConversationsToLocal(userId, [], { [cid]: list.map((m) => String(m.id) === mid ? updated : m) });
     return { message: updated, failed: false };
   }
 
@@ -629,15 +623,13 @@ status: 'sent',
     const target = list.find((m) => String(m.id) === mid);
     if (!target || String(target.senderId) !== String(userId)) return { failed: true, error: 'You can only delete your own messages.' };
     const deleted = { ...target, body: '', attachment: null, deleted: true, status: 'sent' };
-    saveConversationsToLocal(userId, [], { [cid]: list.map((m) => String(m.id) === mid ? deleted : m) });
-    if (supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-') && !mid.startsWith('tmp-')) {
+    if (supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-')) {
       try {
         const { error } = await supabaseClient.from('messages').update({ deleted_at: new Date().toISOString(), body: '' }).eq('id', mid).eq('sender_id', userId);
-        if (error) return { failed: false, localOnly: true, error: error.message };
-      } catch (err) {
-        return { failed: false, localOnly: true, error: err?.message || 'Saved locally' };
-      }
+        if (error) return { failed: true, error: error.message };
+      } catch (err) { return { failed: true, error: err?.message || 'Delete failed' }; }
     }
+    saveConversationsToLocal(userId, [], { [cid]: list.map((m) => String(m.id) === mid ? deleted : m) });
     return { failed: false };
   }
 
@@ -703,62 +695,30 @@ status: 'sent',
         // Keep the optimistic reaction local when the remote lookup fails
       }
     }
-    let nextReactions = toggleReactionMap(target?.reactions, clean, userId);
-    if (!target && supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-') && !mid.startsWith('tmp-')) {
-      try {
-        const remote = await supabaseClient.from('messages').select('id,reactions').eq('id', mid).maybeSingle();
-        if (remote.data) {
-          nextReactions = toggleReactionMap(remote.data.reactions, clean, userId);
-        }
-      } catch {
-        // Keep optimistic reaction map when remote lookup fails
-      }
-    }
-    const hasTarget = list.some((m) => String(m.id) === mid);
-    const updatedList = hasTarget
-      ? list.map((m) => (String(m.id) === mid ? { ...m, reactions: nextReactions } : m))
-      : [...list, { ...target, id: mid, conversationId: cid, reactions: nextReactions }];
-    saveConversationsToLocal(userId, [], { [cid]: updatedList });
+    if (!target) return { failed: true, error: 'Message not found' };
+    const save = (reactions) => {
+      const fresh = readLocalStore(storage, userId).messagesByConv[cid] || [];
+      const found = fresh.some((m) => String(m.id) === mid);
+      const next = found ? fresh.map((m) => (String(m.id) === mid ? { ...m, reactions } : m)) : [...fresh, { ...target, reactions }];
+      saveConversationsToLocal(userId, [], { [cid]: next });
+    };
+    const previous = normalizeReactions(target.reactions);
+    const nextReactions = toggleReactionMap(previous, clean, userId);
+    save(nextReactions);
 
-    if (false && supabaseClient && !cid.startsWith('local-') && !mid.startsWith('msg-') && !mid.startsWith('tmp-')) {
-      try {
-        const { data, error } = await supabaseClient.rpc('toggle_message_reaction', {
-          target_message_id: mid,
-          target_emoji: clean
-        });
-        if (!error && data && typeof data === 'object') {
-          const synced = normalizeReactions(data);
-          const fresh = readLocalStore(storage, userId);
-          const freshList = (fresh.messagesByConv[cid] || []).map((m) =>
-            String(m.id) === mid ? { ...m, reactions: synced } : m
-          );
-          saveConversationsToLocal(userId, [], { [cid]: freshList });
-          return { reactions: Object.keys(synced).length ? synced : nextReactions, failed: false };
-        }
-        if (error) {
-          const direct = await supabaseClient
-            .from('messages')
-            .update({ reactions: nextReactions })
-            .eq('id', mid)
-            .select('reactions')
-            .maybeSingle();
-          if (!direct.error && direct.data) {
-            const synced = normalizeReactions(direct.data.reactions);
-            const fresh = readLocalStore(storage, userId);
-            const freshList = (fresh.messagesByConv[cid] || []).map((m) =>
-              String(m.id) === mid ? { ...m, reactions: synced } : m
-            );
-            saveConversationsToLocal(userId, [], { [cid]: freshList });
-            return { reactions: Object.keys(synced).length ? synced : nextReactions, failed: false };
-          }
-          return { reactions: nextReactions, failed: false, localOnly: true };
-        }
-      } catch (err) {
-        return { reactions: nextReactions, failed: false, localOnly: true, error: err?.message || 'Reaction saved locally' };
-      }
+    if (!supabaseClient || cid.startsWith('local-') || mid.startsWith('msg-')) {
+      return { reactions: nextReactions, failed: false, localOnly: true };
     }
-
-    return { reactions: nextReactions, failed: false, localOnly: true };
+    try {
+      const { data, error } = await supabaseClient.rpc('toggle_message_reaction', { target_message_id: mid, target_emoji: clean });
+      if (error) throw error;
+      const synced = normalizeReactions(data);
+      save(synced);
+      return { reactions: synced, failed: false };
+    } catch (err) {
+      save(previous);
+      return { reactions: previous, failed: true, error: err?.message || 'Reaction failed' };
+    }
   }
 
   async function sendMessage(userId, conversationId, rawBody, { existingId = null, attachment = null } = {}) {

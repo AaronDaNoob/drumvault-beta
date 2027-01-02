@@ -34,6 +34,8 @@ create table if not exists public.messages (
   edited_at timestamptz,
   deleted_at timestamptz
 );
+alter table public.messages add column if not exists edited_at timestamptz;
+alter table public.messages add column if not exists deleted_at timestamptz;
 alter table public.messages add column if not exists reactions jsonb not null default '{}'::jsonb;
 alter table public.messages add column if not exists attachment_type text;
 alter table public.messages add column if not exists attachment_url text;
@@ -65,17 +67,6 @@ insert into storage.buckets (id, name, public)
 values ('message-media', 'message-media', false)
 on conflict (id) do update set public = false;
 
-create policy "message media owner upload" on storage.objects for insert to authenticated
-with check (bucket_id = 'message-media' and (storage.foldername(name))[1] = auth.uid()::text);
-create policy "message media participants read" on storage.objects for select to authenticated
-using (bucket_id = 'message-media' and exists (
-  select 1 from public.messages m
-  where m.attachment_url = storage.objects.name
-    and public.is_conversation_participant(m.conversation_id, auth.uid())
-));
-create policy "message media owner delete" on storage.objects for delete to authenticated
-using (bucket_id = 'message-media' and (storage.foldername(name))[1] = auth.uid()::text);
-
 create or replace function public.is_conversation_participant(target_conversation_id uuid, target_user_id uuid default auth.uid())
 returns boolean
 language sql
@@ -93,6 +84,20 @@ $$;
 
 revoke all on function public.is_conversation_participant(uuid, uuid) from public;
 grant execute on function public.is_conversation_participant(uuid, uuid) to authenticated;
+
+drop policy if exists "message media owner upload" on storage.objects;
+create policy "message media owner upload" on storage.objects for insert to authenticated
+with check (bucket_id = 'message-media' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "message media participants read" on storage.objects;
+create policy "message media participants read" on storage.objects for select to authenticated
+using (bucket_id = 'message-media' and exists (
+  select 1 from public.messages m
+  where m.attachment_url = storage.objects.name
+    and public.is_conversation_participant(m.conversation_id, auth.uid())
+));
+drop policy if exists "message media owner delete" on storage.objects;
+create policy "message media owner delete" on storage.objects for delete to authenticated
+using (bucket_id = 'message-media' and (storage.foldername(name))[1] = auth.uid()::text);
 
 create or replace function public.ensure_sender_is_participant()
 returns trigger
@@ -221,7 +226,8 @@ begin
     into conv_id, current_map
   from public.messages
   where id = target_message_id
-    and deleted_at is null;
+    and deleted_at is null
+  for update;
 
   if conv_id is null then
     raise exception 'Message not found';
@@ -290,7 +296,7 @@ create policy "participants update conversations"
   with check (public.is_conversation_participant(id, auth.uid()));
 create policy "creators delete empty conversations"
   on public.conversations for delete to authenticated
-  using (created_by = auth.uid());
+  using (created_by = auth.uid() and not exists (select 1 from public.messages m where m.conversation_id = conversations.id));
 
 create policy "participants read conversation_participants"
   on public.conversation_participants for select to authenticated
@@ -298,8 +304,7 @@ create policy "participants read conversation_participants"
 create policy "participants insert conversation_participants"
   on public.conversation_participants for insert to authenticated
   with check (
-    user_id = auth.uid()
-    or exists (select 1 from public.conversations c where c.id = conversation_id and c.created_by = auth.uid())
+    exists (select 1 from public.conversations c where c.id = conversation_id and c.created_by = auth.uid())
   );
 create policy "participants update own read state"
   on public.conversation_participants for update to authenticated
@@ -315,13 +320,7 @@ create policy "participants send messages"
 create policy "senders update own messages"
   on public.messages for update to authenticated
   using (sender_id = auth.uid())
-  with check (sender_id = auth.uid());
-create policy "participants update reactions"
-  on public.messages for update to authenticated
-  using (public.is_conversation_participant(conversation_id, auth.uid()))
-  with check (public.is_conversation_participant(conversation_id, auth.uid()));
-grant update (reactions) on public.messages to authenticated;
-
+  with check (sender_id = auth.uid() and public.is_conversation_participant(conversation_id, auth.uid()));
 create policy "users manage own mutes"
   on public.conversation_mutes for all to authenticated
   using (user_id = auth.uid())
